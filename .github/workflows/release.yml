@@ -36,17 +36,22 @@ jobs:
           cache: true
 
       - name: Install Wails & NSIS
+        shell: pwsh
         run: |
           go install github.com/wailsapp/wails/v2/cmd/wails@latest
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
-            choco install nsis -y
+            choco install nsis -y --no-progress
+          }
+          @("C:\Program Files (x86)\NSIS", "C:\Program Files\NSIS") | ForEach-Object {
+            if (Test-Path $_) { $_ | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
           }
 
       - name: Build Windows Desktop + NSIS Installer
         shell: pwsh
         run: |
           $env:PATH = "$env:USERPROFILE\go\bin;" + $env:PATH
-          wails build -clean -nsis
+          makensis /VERSION
+          wails build -clean -s -nsis
           Compress-Archive -Path build/bin/printailcat.exe -DestinationPath Printailcat-windows-amd64.zip -Force
           $installer = Get-ChildItem build/bin/*installer*.exe | Select-Object -First 1
           if (-not $installer) { throw "NSIS installer executable was not generated" }
