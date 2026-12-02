@@ -1,7 +1,9 @@
 package config
 
 import (
+	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -83,5 +85,16 @@ func TestTrustedClientsAndRemoteHosts(t *testing.T) {
 	}
 	if len(s.Snapshot().RemoteHosts) != 0 {
 		t.Fatalf("expected 0 remote hosts")
+	}
+
+	raw, err := json.Marshal(s.Snapshot())
+	if err != nil {
+		t.Fatalf("json.Marshal snapshot: %v", err)
+	}
+	txt := string(raw)
+	for _, needle := range []string{`"trustedClients":[]`, `"remoteHosts":[]`, `"manualPrinters":[]`} {
+		if !strings.Contains(txt, needle) {
+			t.Fatalf("expected %s in snapshot JSON, got: %s", needle, txt)
+		}
 	}
 }

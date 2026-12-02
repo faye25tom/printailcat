@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -22,7 +23,39 @@ func NewHTTPHandler(svc *AppService, staticFS fs.FS) http.Handler {
 			writeHTTPErr(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
+		w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+		w.Header().Set("Pragma", "no-cache")
 		writeHTTPJSON(w, http.StatusOK, svc.GetState())
+	})
+
+	mux.HandleFunc("/api/pairing/qr.png", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		sess := svc.GetState().Pairing
+		if sess == nil || !strings.HasPrefix(sess.QRCodeData, "data:image/png;base64,") {
+			http.NotFound(w, r)
+			return
+		}
+		b64 := strings.TrimPrefix(sess.QRCodeData, "data:image/png;base64,")
+		pngBytes, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			http.Error(w, "invalid qr code", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+		w.Header().Set("Pragma", "no-cache")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(pngBytes)
+	})
+
+	mux.HandleFunc("/legacy", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, legacyConsoleHTML)
 	})
 
 	mux.HandleFunc("/api/events", func(w http.ResponseWriter, r *http.Request) {

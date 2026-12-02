@@ -31,6 +31,47 @@ function getWailsApp(): WailsAppBindings | undefined {
   return typeof window !== 'undefined' ? window.go?.main?.App : undefined
 }
 
+export function normalizeState(raw?: Partial<AppState> | null): AppState {
+  const hostStatus = raw?.hostStatus ?? { running: false, tailcatAddr: '' }
+  const remoteHosts = Array.isArray(raw?.remoteHosts)
+    ? raw.remoteHosts.map((h) => ({
+        ...h,
+        printers: Array.isArray(h?.printers)
+          ? h.printers.map((p) => ({
+              ...p,
+              formats: Array.isArray(p?.formats) ? p.formats : [],
+            }))
+          : [],
+      }))
+    : []
+  const localPrinters = Array.isArray(raw?.localPrinters)
+    ? raw.localPrinters.map((p) => ({
+        ...p,
+        protocols: Array.isArray(p?.protocols) ? p.protocols : [],
+        formats: Array.isArray(p?.formats) ? p.formats : [],
+      }))
+    : []
+
+  return {
+    version: raw?.version ?? '0.1.1',
+    os: raw?.os ?? '',
+    arch: raw?.arch ?? '',
+    deviceName: raw?.deviceName ?? 'Printailcat',
+    hostEnabled: Boolean(raw?.hostEnabled),
+    lanBroadcast: Boolean(raw?.lanBroadcast),
+    hostStatus: {
+      running: Boolean(hostStatus.running),
+      tailcatAddr: hostStatus.tailcatAddr ?? '',
+      lastError: hostStatus.lastError,
+    },
+    pairing: raw?.pairing ?? null,
+    localPrinters,
+    trustedClients: Array.isArray(raw?.trustedClients) ? raw.trustedClients : [],
+    remoteHosts,
+    jobs: Array.isArray(raw?.jobs) ? raw.jobs : [],
+  }
+}
+
 async function postJSON<T>(url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method: 'POST',
@@ -51,10 +92,10 @@ export const api = {
 
   async getState(): Promise<AppState> {
     const w = getWailsApp()
-    if (w) return w.GetState()
-    const res = await fetch('/api/state')
+    if (w) return normalizeState(await w.GetState())
+    const res = await fetch('/api/state', { cache: 'no-store' })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    return res.json()
+    return normalizeState(await res.json())
   },
 
   subscribe(onUpdate: (state?: AppState) => void): () => void {
@@ -65,7 +106,7 @@ export const api = {
     es.addEventListener('state', (ev) => {
       try {
         const parsed = JSON.parse((ev as MessageEvent).data) as AppState
-        onUpdate(parsed)
+        onUpdate(normalizeState(parsed))
       } catch {
         onUpdate()
       }

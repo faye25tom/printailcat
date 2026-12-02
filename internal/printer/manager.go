@@ -87,7 +87,7 @@ func (m *Manager) ListPrinters() []PrinterInfo {
 	m.mu.RUnlock()
 
 	seen := make(map[string]bool)
-	var all []PrinterInfo
+	all := make([]PrinterInfo, 0)
 
 	add := func(p PrinterInfo) {
 		if seen[p.ID] {

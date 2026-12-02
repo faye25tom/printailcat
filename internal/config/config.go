@@ -346,9 +346,12 @@ func (s *Store) saveLocked() error {
 
 func cloneConfig(src *Config) Config {
 	out := *src
-	out.TrustedClients = append([]TrustedClient(nil), src.TrustedClients...)
-	out.RemoteHosts = append([]RemoteHost(nil), src.RemoteHosts...)
-	out.ManualPrinters = append([]ManualPrinter(nil), src.ManualPrinters...)
+	out.TrustedClients = make([]TrustedClient, len(src.TrustedClients))
+	copy(out.TrustedClients, src.TrustedClients)
+	out.RemoteHosts = make([]RemoteHost, len(src.RemoteHosts))
+	copy(out.RemoteHosts, src.RemoteHosts)
+	out.ManualPrinters = make([]ManualPrinter, len(src.ManualPrinters))
+	copy(out.ManualPrinters, src.ManualPrinters)
 	out.DisabledPrinters = make(map[string]bool, len(src.DisabledPrinters))
 	for k, v := range src.DisabledPrinters {
 		out.DisabledPrinters[k] = v

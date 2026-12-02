@@ -11,6 +11,7 @@ import (
 	"github.com/faye25tom/printailcat/internal/printer"
 	"github.com/faye25tom/printailcat/internal/service"
 	"github.com/faye25tom/printailcat/internal/tray"
+	"github.com/faye25tom/printailcat/internal/tunnel"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -106,7 +107,13 @@ func (a *App) shutdown(_ context.Context) {
 func (a *App) GetState() service.AppState {
 	svc, err := a.ensureService()
 	if err != nil {
-		return service.AppState{Version: service.Version}
+		return service.AppState{
+			Version:        service.Version,
+			LocalPrinters:  []printer.PrinterInfo{},
+			TrustedClients: []config.TrustedClient{},
+			RemoteHosts:    []tunnel.RemoteHostView{},
+			Jobs:           []printer.PrintJob{},
+		}
 	}
 	return svc.GetState()
 }

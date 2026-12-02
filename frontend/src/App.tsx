@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { History, Printer, Settings, Share2 } from 'lucide-react'
 import { api } from './api'
 import { AppState, PrintOptions, RemotePrinterView } from './types'
@@ -10,7 +10,41 @@ import { ManualPrinterModal, PairHostModal, QuickPrintModal } from './components
 
 type Tab = 'remote' | 'host' | 'jobs' | 'settings'
 
-export default function App() {
+interface ErrorBoundaryState {
+  error: string | null
+}
+
+class ErrorBoundary extends React.Component<{ children: React.ReactNode }, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { error: null }
+
+  static getDerivedStateFromError(err: Error): ErrorBoundaryState {
+    return { error: err?.message || String(err) }
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="flex h-screen items-center justify-center bg-slate-50 p-6">
+          <div className="max-w-md rounded-2xl border border-rose-200 bg-white p-6 shadow-sm">
+            <h2 className="text-lg font-semibold text-rose-700">界面渲染异常</h2>
+            <p className="mt-2 break-all rounded-lg bg-rose-50 p-3 font-mono text-xs text-rose-800">
+              {this.state.error}
+            </p>
+            <button
+              onClick={() => window.location.reload()}
+              className="mt-4 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            >
+              重新加载界面
+            </button>
+          </div>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
+function AppContent() {
   const [state, setState] = useState<AppState | null>(null)
   const [tab, setTab] = useState<Tab>('remote')
   const [showPairModal, setShowPairModal] = useState(false)
@@ -235,5 +269,13 @@ export default function App() {
         </div>
       )}
     </div>
+  )
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <AppContent />
+    </ErrorBoundary>
   )
 }

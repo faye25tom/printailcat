@@ -20,7 +20,7 @@ import (
 	"github.com/faye25tom/printailcat/internal/tunnel"
 )
 
-const Version = "0.1.0"
+const Version = "0.1.1"
 
 // AppState is the complete snapshot rendered by the desktop and web UIs.
 type AppState struct {
@@ -175,6 +175,22 @@ func (s *AppService) emitChange() {
 // GetState returns the full snapshot for the UI.
 func (s *AppService) GetState() AppState {
 	snap := s.cfgStore.Snapshot()
+	localPrinters := s.printerMgr.ListPrinters()
+	if localPrinters == nil {
+		localPrinters = []printer.PrinterInfo{}
+	}
+	trustedClients := snap.TrustedClients
+	if trustedClients == nil {
+		trustedClients = []config.TrustedClient{}
+	}
+	remoteHosts := s.clientMgr.ListHosts()
+	if remoteHosts == nil {
+		remoteHosts = []tunnel.RemoteHostView{}
+	}
+	jobs := s.printerMgr.ListJobs()
+	if jobs == nil {
+		jobs = []printer.PrintJob{}
+	}
 	return AppState{
 		Version:        Version,
 		OS:             runtime.GOOS,
@@ -184,10 +200,10 @@ func (s *AppService) GetState() AppState {
 		LANBroadcast:   snap.LANBroadcast,
 		HostStatus:     s.hostTunnel.Status(),
 		Pairing:        s.pairingMgr.ActiveSession(),
-		LocalPrinters:  s.printerMgr.ListPrinters(),
-		TrustedClients: snap.TrustedClients,
-		RemoteHosts:    s.clientMgr.ListHosts(),
-		Jobs:           s.printerMgr.ListJobs(),
+		LocalPrinters:  localPrinters,
+		TrustedClients: trustedClients,
+		RemoteHosts:    remoteHosts,
+		Jobs:           jobs,
 	}
 }
 

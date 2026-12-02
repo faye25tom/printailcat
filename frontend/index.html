@@ -2,8 +2,23 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Printailcat — P2P 跨网络打印机共享</title>
+    <script>
+      (function () {
+        try {
+          var s = document.createElement('script');
+          var supportsModule = 'noModule' in s;
+          var isIE = !!document.documentMode || navigator.userAgent.indexOf('MSIE ') > -1;
+          if (!supportsModule || isIE) {
+            window.location.replace('/legacy');
+          }
+        } catch (e) {
+          window.location.replace('/legacy');
+        }
+      })();
+    </script>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-indigo-100 selection:text-indigo-900">
     <div id="root"></div>
