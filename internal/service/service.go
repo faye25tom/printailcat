@@ -20,7 +20,7 @@ import (
 	"github.com/faye25tom/printailcat/internal/tunnel"
 )
 
-const Version = "0.1.2"
+const Version = "0.1.3"
 
 // AppState is the complete snapshot rendered by the desktop and web UIs.
 type AppState struct {
@@ -427,4 +427,79 @@ func (s *AppService) QuickPrintBytes(hostID, printerID string, data []byte, opts
 	}
 	s.emitChange()
 	return job, nil
+}
+
+// ListLocalDrivers lists installed OS printer drivers on the local machine.
+func (s *AppService) ListLocalDrivers(hostDriverHint string) (printer.LocalDriverList, error) {
+	return printer.ListLocalDrivers(hostDriverHint)
+}
+
+// InstallRemotePrinter registers a connected remote printer as a local OS printer queue.
+func (s *AppService) InstallRemotePrinter(req printer.LocalInstallRequest) (printer.LocalInstallResult, error) {
+	req.LocalHost = "127.0.0.1"
+	for _, h := range s.clientMgr.ListHosts() {
+		if h.ID != req.HostID {
+			continue
+		}
+		for _, p := range h.Printers {
+			if p.ID != req.PrinterID {
+				continue
+			}
+			if req.LocalPort <= 0 {
+				req.LocalPort = p.LocalPort
+			}
+			if req.LocalRawPort <= 0 {
+				req.LocalRawPort = p.LocalRawPort
+			}
+			if req.ResourcePath == "" {
+				req.ResourcePath = p.ResourcePath
+			}
+			if strings.TrimSpace(req.PrinterName) == "" {
+				req.PrinterName = p.Name + " (Printailcat)"
+			}
+			break
+		}
+	}
+
+	res, err := printer.InstallLocalPrinter(req)
+	if err != nil {
+		return printer.LocalInstallResult{}, err
+	}
+	_ = s.printerMgr.RefreshOS()
+	s.emitChange()
+	return res, nil
+}
+
+// UninstallLocalPrinter removes an installed local OS printer pointing at Printailcat.
+func (s *AppService) UninstallLocalPrinter(printerName, portName string) error {
+	if err := printer.UninstallLocalPrinter(printerName, portName); err != nil {
+		return err
+	}
+	_ = s.printerMgr.RefreshOS()
+	s.emitChange()
+	return nil
+}
+
+// OpenLocalPrinterProperties opens Windows' native Printer Properties dialog.
+func (s *AppService) OpenLocalPrinterProperties(printerName string) error {
+	return printer.OpenPrinterProperties(printerName)
+}
+
+// OpenAddDriverWizard launches Windows' native Add Printer Driver wizard.
+func (s *AppService) OpenAddDriverWizard() error {
+	return printer.OpenAddDriverWizard()
+}
+
+// PrintLocalTestPage submits a Windows test page to the installed local printer.
+func (s *AppService) PrintLocalTestPage(printerName string) error {
+	return printer.PrintLocalTestPage(printerName)
+}
+
+// GetRecentLogs returns recent application log lines captured in memory.
+func (s *AppService) GetRecentLogs() []string {
+	lines := RecentLogs()
+	if lines == nil {
+		return []string{}
+	}
+	return lines
 }

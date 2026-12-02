@@ -1,4 +1,12 @@
-import type { AppState, PairingSession, PrintJob, PrintOptions } from './types'
+import type {
+  AppState,
+  LocalDriverList,
+  LocalInstallRequest,
+  LocalInstallResult,
+  PairingSession,
+  PrintJob,
+  PrintOptions,
+} from './types'
 
 interface WailsAppBindings {
   GetState: () => Promise<AppState>
@@ -15,6 +23,13 @@ interface WailsAppBindings {
   RemoveManualPrinter: (id: string) => Promise<void>
   UpdateSettings: (deviceName: string, lanBroadcast: boolean) => Promise<void>
   QuickPrintBase64: (hostId: string, printerId: string, dataBase64: string, opts: PrintOptions) => Promise<PrintJob>
+  ListLocalDrivers: (hostDriverHint: string) => Promise<LocalDriverList>
+  InstallRemotePrinter: (req: LocalInstallRequest) => Promise<LocalInstallResult>
+  UninstallLocalPrinter: (printerName: string, portName: string) => Promise<void>
+  OpenLocalPrinterProperties: (printerName: string) => Promise<void>
+  OpenAddDriverWizard: () => Promise<void>
+  PrintLocalTestPage: (printerName: string) => Promise<void>
+  GetRecentLogs: () => Promise<string[]>
 }
 
 interface WailsRuntime {
@@ -54,7 +69,7 @@ export function normalizeState(raw?: Partial<AppState> | null): AppState {
     : []
 
   return {
-    version: raw?.version ?? '0.1.2',
+    version: raw?.version ?? '0.1.3',
     os: raw?.os ?? '',
     arch: raw?.arch ?? '',
     deviceName: raw?.deviceName ?? 'Printailcat',
@@ -208,5 +223,56 @@ export const api = {
       dataBase64: base64,
       options: opts,
     })
+  },
+
+  async listLocalDrivers(hint = ''): Promise<LocalDriverList> {
+    const w = getWailsApp()
+    if (w) {
+      const res = await w.ListLocalDrivers(hint)
+      return { ...res, drivers: Array.isArray(res?.drivers) ? res.drivers : [] }
+    }
+    const res = await fetch(`/api/local/drivers?hint=${encodeURIComponent(hint)}`, { cache: 'no-store' })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = (await res.json()) as LocalDriverList
+    return { ...data, drivers: Array.isArray(data?.drivers) ? data.drivers : [] }
+  },
+
+  async installRemotePrinter(req: LocalInstallRequest): Promise<LocalInstallResult> {
+    const w = getWailsApp()
+    if (w) return w.InstallRemotePrinter(req)
+    return postJSON<LocalInstallResult>('/api/local/printers/install', req)
+  },
+
+  async uninstallLocalPrinter(printerName: string, portName: string): Promise<void> {
+    const w = getWailsApp()
+    if (w) return w.UninstallLocalPrinter(printerName, portName)
+    await postJSON('/api/local/printers/uninstall', { printerName, portName })
+  },
+
+  async openLocalPrinterProperties(printerName: string): Promise<void> {
+    const w = getWailsApp()
+    if (w) return w.OpenLocalPrinterProperties(printerName)
+    await postJSON('/api/local/printers/properties', { printerName })
+  },
+
+  async openAddDriverWizard(): Promise<void> {
+    const w = getWailsApp()
+    if (w) return w.OpenAddDriverWizard()
+    await postJSON('/api/local/drivers/wizard', {})
+  },
+
+  async printLocalTestPage(printerName: string): Promise<void> {
+    const w = getWailsApp()
+    if (w) return w.PrintLocalTestPage(printerName)
+    await postJSON('/api/local/printers/testpage', { printerName })
+  },
+
+  async getRecentLogs(): Promise<string[]> {
+    const w = getWailsApp()
+    if (w) return (await w.GetRecentLogs()) ?? []
+    const res = await fetch('/api/logs', { cache: 'no-store' })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const data = (await res.json()) as { lines?: string[] }
+    return Array.isArray(data?.lines) ? data.lines : []
   },
 }

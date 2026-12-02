@@ -44,6 +44,7 @@ func (a *App) ensureService() (*service.AppService, error) {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	_, _ = service.InitLogging(false)
 
 	svc, err := a.ensureService()
 	if err != nil {
@@ -216,4 +217,60 @@ func (a *App) QuickPrintBase64(hostID, printerID, dataBase64 string, opts printe
 		return printer.PrintJob{}, err
 	}
 	return svc.QuickPrintBase64(hostID, printerID, dataBase64, opts)
+}
+
+func (a *App) ListLocalDrivers(hostDriverHint string) (printer.LocalDriverList, error) {
+	svc, err := a.ensureService()
+	if err != nil {
+		return printer.LocalDriverList{}, err
+	}
+	return svc.ListLocalDrivers(hostDriverHint)
+}
+
+func (a *App) InstallRemotePrinter(req printer.LocalInstallRequest) (printer.LocalInstallResult, error) {
+	svc, err := a.ensureService()
+	if err != nil {
+		return printer.LocalInstallResult{}, err
+	}
+	return svc.InstallRemotePrinter(req)
+}
+
+func (a *App) UninstallLocalPrinter(printerName, portName string) error {
+	svc, err := a.ensureService()
+	if err != nil {
+		return err
+	}
+	return svc.UninstallLocalPrinter(printerName, portName)
+}
+
+func (a *App) OpenLocalPrinterProperties(printerName string) error {
+	svc, err := a.ensureService()
+	if err != nil {
+		return err
+	}
+	return svc.OpenLocalPrinterProperties(printerName)
+}
+
+func (a *App) OpenAddDriverWizard() error {
+	svc, err := a.ensureService()
+	if err != nil {
+		return err
+	}
+	return svc.OpenAddDriverWizard()
+}
+
+func (a *App) PrintLocalTestPage(printerName string) error {
+	svc, err := a.ensureService()
+	if err != nil {
+		return err
+	}
+	return svc.PrintLocalTestPage(printerName)
+}
+
+func (a *App) GetRecentLogs() []string {
+	svc, err := a.ensureService()
+	if err != nil {
+		return []string{}
+	}
+	return svc.GetRecentLogs()
 }

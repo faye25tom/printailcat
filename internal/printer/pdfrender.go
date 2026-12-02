@@ -11,6 +11,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/requests"
 	"github.com/klippa-app/go-pdfium/webassembly"
+	"github.com/tetratelabs/wazero"
 	_ "golang.org/x/image/bmp"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
@@ -42,6 +44,9 @@ func getPDFPool() (pdfium.Pool, error) {
 		MinIdle:  0,
 		MaxIdle:  1,
 		MaxTotal: 2,
+		Stdout:   io.Discard,
+		Stderr:   io.Discard,
+		FSConfig: wazero.NewFSConfig(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("init pdfium wasm pool: %w", err)

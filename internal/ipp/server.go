@@ -130,6 +130,7 @@ func (s *VirtualServer) handleGetPrinterAttributes(r *http.Request, req *goipp.M
 	resp.Printer.Add(goipp.MakeAttribute("uri-authentication-supported", goipp.TagKeyword, goipp.String("none")))
 	resp.Printer.Add(goipp.MakeAttribute("printer-name", goipp.TagName, goipp.String(p.Name)))
 	resp.Printer.Add(goipp.MakeAttribute("printer-info", goipp.TagText, goipp.String(p.Name)))
+	resp.Printer.Add(goipp.MakeAttribute("printer-dns-sd-name", goipp.TagName, goipp.String(p.Name)))
 	resp.Printer.Add(goipp.MakeAttribute("printer-make-and-model", goipp.TagText, goipp.String(model)))
 	resp.Printer.Add(goipp.MakeAttribute("printer-location", goipp.TagText, goipp.String(p.Location)))
 	resp.Printer.Add(goipp.MakeAttribute("printer-uuid", goipp.TagURI, goipp.String(uuid)))
@@ -180,6 +181,12 @@ func (s *VirtualServer) handleGetPrinterAttributes(r *http.Request, req *goipp.M
 	resp.Printer.Add(goipp.MakeAttr("print-color-mode-supported", goipp.TagKeyword, goipp.String("color"), goipp.String("monochrome")))
 	resp.Printer.Add(goipp.MakeAttribute("copies-default", goipp.TagInteger, goipp.Integer(1)))
 	resp.Printer.Add(goipp.MakeAttribute("copies-supported", goipp.TagRange, goipp.Range{Lower: 1, Upper: 99}))
+	resp.Printer.Add(goipp.MakeAttribute("orientation-requested-default", goipp.TagEnum, goipp.Integer(3)))
+	resp.Printer.Add(goipp.MakeAttr("orientation-requested-supported", goipp.TagEnum, goipp.Integer(3), goipp.Integer(4)))
+	resp.Printer.Add(goipp.MakeAttribute("print-quality-default", goipp.TagEnum, goipp.Integer(4)))
+	resp.Printer.Add(goipp.MakeAttr("print-quality-supported", goipp.TagEnum, goipp.Integer(3), goipp.Integer(4), goipp.Integer(5)))
+	resp.Printer.Add(goipp.MakeAttribute("printer-resolution-default", goipp.TagResolution, goipp.Resolution{Xres: 300, Yres: 300, Units: goipp.UnitsDpi}))
+	resp.Printer.Add(goipp.MakeAttribute("printer-resolution-supported", goipp.TagResolution, goipp.Resolution{Xres: 300, Yres: 300, Units: goipp.UnitsDpi}))
 	resp.Printer.Add(goipp.MakeAttribute("printer-icons", goipp.TagURI, goipp.String(uri)))
 	return resp
 }

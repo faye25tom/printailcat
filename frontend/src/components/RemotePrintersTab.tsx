@@ -1,11 +1,14 @@
 import React from 'react'
 import {
   Copy,
+  FileCheck2,
+  HardDriveDownload,
   Link2,
   Plus,
   Printer,
   RefreshCw,
   Send,
+  SlidersHorizontal,
   Trash2,
   Wifi,
   WifiOff,
@@ -18,6 +21,10 @@ interface Props {
   hosts: RemoteHostView[]
   onOpenPairModal: () => void
   onOpenQuickPrint: (printer: RemotePrinterView) => void
+  onOpenInstallLocal: (printer: RemotePrinterView) => void
+  onPrintTestPage: (printerName: string) => void
+  onOpenPrinterProperties: (printerName: string) => void
+  onUninstallLocal: (printerName: string, portName: string) => void
   onRemoveHost: (hostId: string, name: string) => void
   onRefresh: () => void
   onCopy: (text: string, label: string) => void
@@ -27,6 +34,10 @@ export const RemotePrintersTab: React.FC<Props> = ({
   hosts,
   onOpenPairModal,
   onOpenQuickPrint,
+  onOpenInstallLocal,
+  onPrintTestPage,
+  onOpenPrinterProperties,
+  onUninstallLocal,
   onRemoveHost,
   onRefresh,
   onCopy,
@@ -163,6 +174,12 @@ export const RemotePrintersTab: React.FC<Props> = ({
                         </div>
 
                         <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                          {p.installedLocalName && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 font-medium text-indigo-700">
+                              <FileCheck2 className="h-3 w-3" />
+                              已添加到本机：{p.installedLocalName}
+                            </span>
+                          )}
                           {p.mdnsPublished && (
                             <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-700">
                               <CheckCircle2 className="h-3 w-3" />
@@ -177,19 +194,68 @@ export const RemotePrintersTab: React.FC<Props> = ({
                           )}
                         </div>
 
-                        <div className="mt-3 flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs">
-                          <code className="truncate text-slate-600">{p.localUrl}</code>
-                          <button
-                            onClick={() => onCopy(p.localUrl, '打印机地址')}
-                            className="ml-2 shrink-0 text-slate-400 hover:text-indigo-600"
-                            title="复制本地代理地址"
-                          >
-                            <Copy className="h-3.5 w-3.5" />
-                          </button>
+                        <div className="mt-3 space-y-1.5">
+                          <div className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs">
+                            <code className="truncate text-slate-600">{p.localUrl}</code>
+                            <button
+                              onClick={() => onCopy(p.localUrl, '打印机 IPP 地址')}
+                              className="ml-2 shrink-0 text-slate-400 hover:text-indigo-600"
+                              title="复制本地代理地址"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          {p.localRawAddr && p.protocol !== 'raw' && (
+                            <div className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1 text-[11px]">
+                              <span className="truncate text-slate-500">
+                                RAW 驱动端口：<code className="text-slate-700">{p.localRawAddr}</code>
+                              </span>
+                              <button
+                                onClick={() => onCopy(p.localRawAddr || '', 'RAW 端口地址')}
+                                className="ml-2 shrink-0 text-slate-400 hover:text-indigo-600"
+                                title="复制 RAW 端口地址"
+                              >
+                                <Copy className="h-3 w-3" />
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
 
-                      <div className="mt-4 flex justify-end">
+                      <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+                        {p.installedLocalName ? (
+                          <>
+                            <button
+                              onClick={() => onPrintTestPage(p.installedLocalName!)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            >
+                              测试页
+                            </button>
+                            <button
+                              onClick={() => onOpenPrinterProperties(p.installedLocalName!)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            >
+                              <SlidersHorizontal className="h-3 w-3" />
+                              属性/换驱动
+                            </button>
+                            <button
+                              onClick={() =>
+                                onUninstallLocal(p.installedLocalName!, p.installedPortName || '')
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg border border-rose-200 px-2.5 py-1.5 text-xs font-medium text-rose-600 hover:bg-rose-50"
+                            >
+                              移除本机
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            onClick={() => onOpenInstallLocal(p)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+                          >
+                            <HardDriveDownload className="h-3.5 w-3.5" />
+                            添加到本机
+                          </button>
+                        )}
                         <button
                           onClick={() => onOpenQuickPrint(p)}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"

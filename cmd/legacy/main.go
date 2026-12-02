@@ -12,9 +12,11 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"runtime/debug"
 	"syscall"
 	"time"
 
+	_ "github.com/faye25tom/printailcat/internal/appinit"
 	"github.com/faye25tom/printailcat/frontend"
 	"github.com/faye25tom/printailcat/internal/service"
 	"github.com/faye25tom/printailcat/internal/tray"
@@ -26,24 +28,51 @@ func main() {
 	openOnStart := flag.Bool("open", true, "open the Web UI in the default browser on startup (non-headless)")
 	flag.Parse()
 
+	logPath, closeLog := service.InitLogging(*headless)
+	defer closeLog()
+
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("PANIC: %v\n%s", r, string(debug.Stack()))
+			notifyFatal(*headless, "Printailcat 异常退出", fmt.Sprintf("发生未捕获异常：%v\n\n日志文件：%s", r, logPath))
+			os.Exit(1)
+		}
+	}()
+
+	ln, err := net.Listen("tcp", *listenAddr)
+	if err != nil {
+		if !*headless && isExistingPrintailcat(*listenAddr) {
+			url := fmt.Sprintf("http://%s", *listenAddr)
+			log.Printf("Printailcat already running at %s; opening browser", url)
+			openBrowser(url)
+			time.Sleep(300 * time.Millisecond)
+			return
+		}
+		log.Printf("listen %s failed: %v", *listenAddr, err)
+		notifyFatal(*headless, "Printailcat 启动失败", fmt.Sprintf("无法监听 %s：%v\n日志：%s", *listenAddr, err, logPath))
+		os.Exit(1)
+	}
+
 	svc, err := service.NewAppService()
 	if err != nil {
-		log.Fatalf("initialize service: %v", err)
+		_ = ln.Close()
+		log.Printf("initialize service failed: %v", err)
+		notifyFatal(*headless, "Printailcat 初始化失败", fmt.Sprintf("%v\n日志：%s", err, logPath))
+		os.Exit(1)
 	}
 
 	rootCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	if err := svc.Start(rootCtx); err != nil {
-		log.Fatalf("start service: %v", err)
+		_ = ln.Close()
+		log.Printf("start service failed: %v", err)
+		notifyFatal(*headless, "Printailcat 启动服务失败", fmt.Sprintf("%v\n日志：%s", err, logPath))
+		os.Exit(1)
 	}
 
-	ln, err := net.Listen("tcp", *listenAddr)
-	if err != nil {
-		log.Fatalf("listen %s: %v", *listenAddr, err)
-	}
 	actualURL := fmt.Sprintf("http://%s", ln.Addr().String())
-	log.Printf("Printailcat web console listening on %s", actualURL)
+	log.Printf("Printailcat web console listening on %s (log: %s)", actualURL, logPath)
 
 	httpSrv := &http.Server{
 		Handler:           service.NewHTTPHandler(svc, frontend.Assets),
@@ -89,6 +118,16 @@ func main() {
 			os.Exit(0)
 		},
 	})
+}
+
+func isExistingPrintailcat(addr string) bool {
+	client := &http.Client{Timeout: 1500 * time.Millisecond}
+	resp, err := client.Get("http://" + addr + "/api/state")
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }
 
 func openBrowser(url string) {

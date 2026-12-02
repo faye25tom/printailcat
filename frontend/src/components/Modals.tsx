@@ -1,6 +1,7 @@
-import React, { useState } from 'react'
-import { FileUp, X } from 'lucide-react'
-import { PrintOptions, RemotePrinterView } from '../types'
+import React, { useEffect, useMemo, useState } from 'react'
+import { FileUp, HardDriveDownload, RefreshCw, Wrench, X } from 'lucide-react'
+import { api } from '../api'
+import { LocalDriverList, LocalInstallRequest, PrintOptions, RemotePrinterView } from '../types'
 
 interface PairModalProps {
   onClose: () => void
@@ -353,6 +354,302 @@ export const ManualPrinterModal: React.FC<ManualPrinterModalProps> = ({ onClose,
               className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               {loading ? '添加中…' : '保存添加'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
+interface InstallLocalPrinterModalProps {
+  printer: RemotePrinterView
+  onClose: () => void
+  onSubmit: (req: LocalInstallRequest) => Promise<void>
+}
+
+function defaultLocalPrinterName(printer: RemotePrinterView): string {
+  const raw = printer.name || 'Printailcat Printer'
+  const parts = raw.split('\\').filter(Boolean)
+  const base = parts.length > 0 ? parts[parts.length - 1] : raw
+  return `${base.replace(/[,/!]/g, ' ').trim()} (${printer.hostName || 'Printailcat'})`
+}
+
+export const InstallLocalPrinterModal: React.FC<InstallLocalPrinterModalProps> = ({
+  printer,
+  onClose,
+  onSubmit,
+}) => {
+  const canRaw = Boolean(printer.localRawPort && printer.localRawPort > 0)
+  const canIPP = printer.protocol !== 'raw' && printer.localPort > 0
+
+  const [mode, setMode] = useState<'raw' | 'ipp'>(canRaw ? 'raw' : 'ipp')
+  const [printerName, setPrinterName] = useState(defaultLocalPrinterName(printer))
+  const [driverList, setDriverList] = useState<LocalDriverList | null>(null)
+  const [driverSearch, setDriverSearch] = useState('')
+  const [driverName, setDriverName] = useState('')
+  const [infPath, setInfPath] = useState('')
+  const [setDefault, setSetDefault] = useState(false)
+  const [loadingDrivers, setLoadingDrivers] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [err, setErr] = useState('')
+
+  const loadDrivers = async () => {
+    setLoadingDrivers(true)
+    try {
+      const list = await api.listLocalDrivers(printer.driver || '')
+      setDriverList(list)
+      if (!driverName) {
+        setDriverName(list.suggestedDriver || list.drivers[0] || '')
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    } finally {
+      setLoadingDrivers(false)
+    }
+  }
+
+  useEffect(() => {
+    void loadDrivers()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const filteredDrivers = useMemo(() => {
+    const all = driverList?.drivers ?? []
+    const q = driverSearch.trim().toLowerCase()
+    if (!q) return all
+    return all.filter((d) => d.toLowerCase().includes(q))
+  }, [driverList, driverSearch])
+
+  const handleModeChange = (next: 'raw' | 'ipp') => {
+    setMode(next)
+    if (next === 'ipp' && driverList?.hasMicrosoftIpp) {
+      setDriverName('Microsoft IPP Class Driver')
+    } else if (next === 'ipp' && driverList?.os && driverList.os !== 'windows') {
+      setDriverName('everywhere')
+    } else if (next === 'raw' && driverList) {
+      setDriverName(driverList.suggestedDriver || driverList.drivers[0] || '')
+    }
+  }
+
+  const handleOpenWizard = async () => {
+    setErr('')
+    try {
+      await api.openAddDriverWizard()
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setErr('')
+    setSubmitting(true)
+    try {
+      await onSubmit({
+        hostId: printer.hostId,
+        printerId: printer.id,
+        printerName: printerName.trim(),
+        mode,
+        driverName: driverName.trim(),
+        infPath: infPath.trim() || undefined,
+        localPort: printer.localPort,
+        localRawPort: printer.localRawPort,
+        resourcePath: printer.resourcePath,
+        setDefault,
+      })
+      onClose()
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : String(error))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="flex items-center gap-2 text-lg font-semibold text-slate-900">
+              <HardDriveDownload className="h-5 w-5 text-indigo-600" />
+              添加到本机系统打印机
+            </h3>
+            <p className="text-xs text-slate-500">
+              将 [{printer.hostName}] {printer.name} 添加到本机「设备和打印机」，支持 Word / WPS / Chrome 直接调用打印
+            </p>
+          </div>
+          <button onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-700">本机显示名称</label>
+            <input
+              type="text"
+              required
+              value={printerName}
+              onChange={(e) => setPrinterName(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700">连接与驱动模式</label>
+            <div className="mt-1.5 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                disabled={!canRaw}
+                onClick={() => handleModeChange('raw')}
+                className={`rounded-xl border p-3 text-left transition ${
+                  mode === 'raw'
+                    ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500'
+                    : 'border-slate-200 hover:bg-slate-50'
+                } disabled:opacity-40`}
+              >
+                <div className="text-xs font-semibold text-slate-900">原厂驱动模式 (RAW)</div>
+                <div className="mt-0.5 text-[11px] text-slate-500">
+                  创建固定 TCP 端口 ({printer.localRawAddr || '未就绪'})，兼容 Win7–11 与所有原厂驱动
+                </div>
+              </button>
+              <button
+                type="button"
+                disabled={!canIPP}
+                onClick={() => handleModeChange('ipp')}
+                className={`rounded-xl border p-3 text-left transition ${
+                  mode === 'ipp'
+                    ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500'
+                    : 'border-slate-200 hover:bg-slate-50'
+                } disabled:opacity-40`}
+              >
+                <div className="text-xs font-semibold text-slate-900">免驱 IPP 模式</div>
+                <div className="mt-0.5 text-[11px] text-slate-500">
+                  使用系统内置 IPP 通用驱动 (Win10/11 / macOS / Linux 免安装原厂驱动)
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-700">
+                选择或指定打印机驱动
+                {printer.driver ? (
+                  <span className="ml-1.5 font-normal text-indigo-600">(主机端：{printer.driver})</span>
+                ) : null}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void loadDrivers()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${loadingDrivers ? 'animate-spin' : ''}`} />
+                  刷新驱动
+                </button>
+                {driverList?.supportsNativeWizard && (
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenWizard()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-50"
+                  >
+                    <Wrench className="h-3 w-3" />
+                    Windows 安装向导
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {filteredDrivers.length > 0 || driverSearch ? (
+              <>
+                <input
+                  type="text"
+                  placeholder="搜索本机已安装驱动（例如 EPSON / Canon / HP / IPP）…"
+                  value={driverSearch}
+                  onChange={(e) => setDriverSearch(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                />
+                <select
+                  value={driverList?.drivers.includes(driverName) ? driverName : ''}
+                  onChange={(e) => {
+                    if (e.target.value) setDriverName(e.target.value)
+                  }}
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                >
+                  <option value="">-- 从本机已安装驱动中选择 ({filteredDrivers.length}) --</option>
+                  {filteredDrivers.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : null}
+
+            <div>
+              <label className="block text-[11px] text-slate-500">
+                当前驱动名称（必须与本机系统或 INF 中的型号名称一致）
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="例如：EPSON L6260 Series 或 Microsoft IPP Class Driver"
+                value={driverName}
+                onChange={(e) => setDriverName(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+              />
+            </div>
+
+            {driverList?.os === 'windows' && (
+              <div>
+                <label className="block text-[11px] text-slate-500">
+                  可选：驱动 INF 文件完整路径（若本机尚未安装原厂驱动，可填入解压目录里的 .inf 自动安装）
+                </label>
+                <input
+                  type="text"
+                  placeholder="例如：D:\Drivers\EPSON\E_WF21NE.INF（留空则直接使用上面选中的已安装驱动）"
+                  value={infPath}
+                  onChange={(e) => setInfPath(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                />
+              </div>
+            )}
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+            <input
+              type="checkbox"
+              checked={setDefault}
+              onChange={(e) => setSetDefault(e.target.checked)}
+              className="h-4 w-4 rounded accent-indigo-600"
+            />
+            添加后设为系统默认打印机
+          </label>
+
+          {driverList?.os === 'windows' && (
+            <div className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+              提示：添加系统端口和打印机时，Windows 会弹出一次管理员权限确认（UAC），请点击「是」。之后重启软件端口也不会变化。
+            </div>
+          )}
+
+          {err && <div className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{err}</div>}
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {submitting ? '正在添加到本机…' : '确认添加并安装'}
             </button>
           </div>
         </form>

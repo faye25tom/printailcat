@@ -70,6 +70,61 @@ func TestRenderMinimalPDFWithWazeroPDFium(t *testing.T) {
 	t.Logf("Rendered minimal PDF cleanly in pure Go Wasm: %dx%d", b.Dx(), b.Dy())
 }
 
+func TestRenderPDFWithoutStdio(t *testing.T) {
+	t.Cleanup(CloseRenderer)
+
+	// Explicitly call CloseRenderer first so the pool initializes fresh with Stdout/Stderr discarded.
+	CloseRenderer()
+
+	pdfBytes := buildMinimalPDF("Printailcat GUI No-Console PDF Test")
+	pages, err := RenderPDFToImages(context.Background(), pdfBytes, 72)
+	if err != nil {
+		t.Fatalf("RenderPDFToImages: %v", err)
+	}
+	if len(pages) != 1 {
+		t.Fatalf("expected 1 rendered PDF page, got %d", len(pages))
+	}
+	b := pages[0].Bounds()
+	if b.Dx() <= 0 || b.Dy() <= 0 {
+		t.Fatalf("expected positive dimensions, got %v", b)
+	}
+}
+
+func TestLocalInstallHelpers(t *testing.T) {
+	p1 := PortNameForRemote("hostA", "printer1")
+	p2 := PortNameForRemote("hostA", "printer1")
+	p3 := PortNameForRemote("hostA", "printer2")
+	if p1 != p2 || p1 == p3 || !strings.HasPrefix(p1, "Printailcat_") {
+		t.Fatalf("unexpected PortNameForRemote: p1=%q p2=%q p3=%q", p1, p2, p3)
+	}
+
+	if !IsPrintailcatPort(p1) || !IsPrintailcatPort("http://127.0.0.1:19100/ipp/print") || IsPrintailcatPort("USB001") {
+		t.Fatalf("IsPrintailcatPort classification failed")
+	}
+
+	cleaned := SanitizeLocalPrinterName(`  \\192.168.1.21\EPSON, L6260!  `)
+	if strings.ContainsAny(cleaned, `\/,!`) || cleaned == "" {
+		t.Fatalf("SanitizeLocalPrinterName failed: %q", cleaned)
+	}
+
+	drivers := []string{"Generic / Text Only", "Microsoft IPP Class Driver", "EPSON L6260 Series"}
+	if got := SuggestDriver(drivers, "EPSON L6260 Series"); got != "EPSON L6260 Series" {
+		t.Fatalf("SuggestDriver exact = %q", got)
+	}
+	if got := SuggestDriver(drivers, "EPSON L6260"); got != "EPSON L6260 Series" {
+		t.Fatalf("SuggestDriver partial = %q", got)
+	}
+	if got := SuggestDriver(drivers, "Unknown Model"); got != "Microsoft IPP Class Driver" {
+		t.Fatalf("SuggestDriver fallback = %q", got)
+	}
+
+	list, err := ListLocalDrivers("Microsoft")
+	if err != nil {
+		t.Fatalf("ListLocalDrivers: %v", err)
+	}
+	t.Logf("Detected %d local drivers (suggested=%q)", len(list.Drivers), list.SuggestedDriver)
+}
+
 // buildMinimalPDF constructs a valid single-page PDF 1.4 document with exact xref offsets.
 func buildMinimalPDF(text string) []byte {
 	stream := fmt.Sprintf("BT /F1 24 Tf 72 700 Td (%s) Tj ET\n", strings.ReplaceAll(text, ")", `\)`))

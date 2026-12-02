@@ -210,6 +210,9 @@ func EnumOSPrinters() ([]PrinterInfo, error) {
 		driver := utf16PtrToString(pi.DriverName)
 		location := utf16PtrToString(pi.Location)
 		portName := utf16PtrToString(pi.PortName)
+		if IsPrintailcatPort(portName) {
+			continue
+		}
 
 		kind := KindUSBLocal
 		if (pi.Attributes&printerAttrNetwork) != 0 || strings.HasPrefix(name, `\\`) || strings.HasPrefix(portName, `\\`) {
@@ -263,6 +266,15 @@ func ExecuteOSPrint(ctx context.Context, p PrinterInfo, data []byte, opts PrintO
 		return len(pages), err
 	}
 	return len(pages), nil
+}
+
+// ExecuteOSRawPrint sends pre-rendered vendor driver output (RAW PCL/PS/ESC-P)
+// straight to the Windows print spooler without re-rendering.
+func ExecuteOSRawPrint(_ context.Context, p PrinterInfo, data []byte, jobName string) error {
+	if strings.TrimSpace(jobName) == "" {
+		jobName = "Printailcat RAW Job"
+	}
+	return printRawSpooler(p.Name, jobName, data)
 }
 
 func printRawSpooler(printerName, docName string, data []byte) error {

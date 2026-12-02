@@ -324,6 +324,120 @@ func NewHTTPHandler(svc *AppService, staticFS fs.FS) http.Handler {
 		writeHTTPJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 
+	mux.HandleFunc("/api/local/drivers", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeHTTPErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		res, err := svc.ListLocalDrivers(r.URL.Query().Get("hint"))
+		if err != nil {
+			writeHTTPErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeHTTPJSON(w, http.StatusOK, res)
+	})
+
+	mux.HandleFunc("/api/local/printers/install", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeHTTPErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		var req printer.LocalInstallRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeHTTPErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		res, err := svc.InstallRemotePrinter(req)
+		if err != nil {
+			writeHTTPErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeHTTPJSON(w, http.StatusOK, res)
+	})
+
+	mux.HandleFunc("/api/local/printers/uninstall", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeHTTPErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		var req struct {
+			PrinterName string `json:"printerName"`
+			PortName    string `json:"portName"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeHTTPErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := svc.UninstallLocalPrinter(req.PrinterName, req.PortName); err != nil {
+			writeHTTPErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeHTTPJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})
+
+	mux.HandleFunc("/api/local/printers/properties", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeHTTPErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		var req struct {
+			PrinterName string `json:"printerName"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeHTTPErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := svc.OpenLocalPrinterProperties(req.PrinterName); err != nil {
+			writeHTTPErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeHTTPJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})
+
+	mux.HandleFunc("/api/local/printers/testpage", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeHTTPErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		var req struct {
+			PrinterName string `json:"printerName"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeHTTPErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := svc.PrintLocalTestPage(req.PrinterName); err != nil {
+			writeHTTPErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeHTTPJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})
+
+	mux.HandleFunc("/api/local/drivers/wizard", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeHTTPErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		if err := svc.OpenAddDriverWizard(); err != nil {
+			writeHTTPErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeHTTPJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	})
+
+	mux.HandleFunc("/api/logs", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeHTTPErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeHTTPJSON(w, http.StatusOK, map[string]any{
+			"path":  LogFilePath(),
+			"lines": svc.GetRecentLogs(),
+		})
+	})
+
 	if staticFS != nil {
 		fileServer := http.FileServer(http.FS(staticFS))
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

@@ -46,4 +46,4 @@ jobs:
         run: go build -o build/bin/printailcatd ./cmd/legacy
 
       - name: Build Windows Cross-Check
-        run: GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/legacy
+        run: GOOS=windows GOARCH=amd64 go build -tags ts_omit_useproxy -o /dev/null ./cmd/legacy

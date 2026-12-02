@@ -43,25 +43,31 @@ type HostTunnel struct {
 	ctrlHTTP     *http.Server
 	tailcatAddr  string
 	lastErr      string
-	portBindings map[uint16]string         // port -> printerID
-	printerPorts map[string]uint16         // printerID -> port
-	ippListeners map[string]*chanListener  // printerID -> virtual IPP HTTP listener
-	nextPort     uint16
-	onChange     func()
+	portBindings    map[uint16]string        // port -> printerID (IPP or primary)
+	printerPorts    map[string]uint16        // printerID -> port
+	rawPortBindings map[uint16]string        // rawPort -> printerID
+	printerRawPorts map[string]uint16        // printerID -> rawPort
+	ippListeners    map[string]*chanListener // printerID -> virtual IPP HTTP listener
+	nextPort        uint16
+	nextRawPort     uint16
+	onChange        func()
 }
 
 // NewHostTunnel creates a HostTunnel instance.
 func NewHostTunnel(cfgStore *config.Store, pairingMgr *pairing.Manager, printerMgr *printer.Manager, version string) *HostTunnel {
 	h := &HostTunnel{
-		cfgStore:     cfgStore,
-		pairingMgr:   pairingMgr,
-		printerMgr:   printerMgr,
-		version:      version,
-		derpCache:    NewFileDERPMapCache(filepath.Dir(cfgStore.Path())),
-		portBindings: make(map[uint16]string),
-		printerPorts: make(map[string]uint16),
-		ippListeners: make(map[string]*chanListener),
-		nextPort:     BasePrinterPort,
+		cfgStore:        cfgStore,
+		pairingMgr:      pairingMgr,
+		printerMgr:      printerMgr,
+		version:         version,
+		derpCache:       NewFileDERPMapCache(filepath.Dir(cfgStore.Path())),
+		portBindings:    make(map[uint16]string),
+		printerPorts:    make(map[string]uint16),
+		rawPortBindings: make(map[uint16]string),
+		printerRawPorts: make(map[string]uint16),
+		ippListeners:    make(map[string]*chanListener),
+		nextPort:        BasePrinterPort,
+		nextRawPort:     BaseRawPrinterPort,
 	}
 	h.reloadTrustedKeys()
 	return h
@@ -248,6 +254,11 @@ func (h *HostTunnel) setError(err error) {
 func (h *HostTunnel) onTCP(port uint16) func(net.Conn) {
 	h.mu.Lock()
 	printerID, ok := h.portBindings[port]
+	isRaw := false
+	if !ok {
+		printerID, ok = h.rawPortBindings[port]
+		isRaw = ok
+	}
 	srv := h.srv
 	h.mu.Unlock()
 	if !ok || srv == nil {
@@ -263,6 +274,27 @@ func (h *HostTunnel) onTCP(port uint16) func(net.Conn) {
 		p, found := h.printerMgr.GetPrinter(printerID)
 		if !found || !p.Enabled {
 			_ = c.Close()
+			return
+		}
+		if isRaw {
+			if p.Kind == printer.KindLANRAW {
+				ipp.ProxyTCPConn(c, net.JoinHostPort(p.TargetHost, fmt.Sprint(p.TargetPort)))
+				return
+			}
+			// OS printer: collect raw vendor driver byte stream until client closes write side,
+			// then spool directly with Printailcat RAW spooler.
+			_ = c.SetDeadline(time.Now().Add(3 * time.Minute))
+			data, err := io.ReadAll(io.LimitReader(c, MaxQuickPrintSize))
+			_ = c.Close()
+			if err != nil {
+				log.Printf("host raw read error for %s: %v", p.Name, err)
+				return
+			}
+			if len(data) > 0 {
+				if _, subErr := h.printerMgr.SubmitRawJob(context.Background(), p.ID, h.clientDisplayName(peerKey), data); subErr != nil {
+					log.Printf("host raw spool error for %s: %v", p.Name, subErr)
+				}
+			}
 			return
 		}
 		if p.Kind == printer.KindLANIPP || p.Kind == printer.KindLANRAW {
@@ -323,6 +355,24 @@ func (h *HostTunnel) portForPrinter(printerID string) uint16 {
 			h.portBindings[candidate] = printerID
 			h.printerPorts[printerID] = candidate
 			h.nextPort = candidate + 1
+			return candidate
+		}
+	}
+	return 0
+}
+
+func (h *HostTunnel) rawPortForPrinter(printerID string) uint16 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if p, ok := h.printerRawPorts[printerID]; ok {
+		return p
+	}
+	for i := uint16(0); i < MaxPrinterSlots; i++ {
+		candidate := BaseRawPrinterPort + ((h.nextRawPort - BaseRawPrinterPort + i) % MaxPrinterSlots)
+		if _, used := h.rawPortBindings[candidate]; !used {
+			h.rawPortBindings[candidate] = printerID
+			h.printerRawPorts[printerID] = candidate
+			h.nextRawPort = candidate + 1
 			return candidate
 		}
 	}
@@ -426,6 +476,10 @@ func (h *HostTunnel) handlePrinters(w http.ResponseWriter, r *http.Request, _ ke
 		if rp == "" && prot == "ipp" {
 			rp = "/ipp/print"
 		}
+		var rawPort uint16
+		if p.Kind != printer.KindLANIPP {
+			rawPort = h.rawPortForPrinter(p.ID)
+		}
 		out = append(out, RemotePrinterDTO{
 			ID:              p.ID,
 			Name:            p.Name,
@@ -436,6 +490,7 @@ func (h *HostTunnel) handlePrinters(w http.ResponseWriter, r *http.Request, _ ke
 			Protocol:        prot,
 			ResourcePath:    rp,
 			VirtualPort:     vport,
+			RawVirtualPort:  rawPort,
 			Formats:         p.Formats,
 			ColorSupported:  p.ColorSupported,
 			DuplexSupported: p.DuplexSupported,

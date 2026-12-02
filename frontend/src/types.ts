@@ -57,6 +57,7 @@ export interface RemotePrinterView {
   protocol: string
   resourcePath: string
   virtualPort: number
+  rawVirtualPort?: number
   formats: string[]
   colorSupported: boolean
   duplexSupported: boolean
@@ -64,7 +65,40 @@ export interface RemotePrinterView {
   hostName: string
   localPort: number
   localUrl: string
+  localRawPort?: number
+  localRawAddr?: string
   mdnsPublished: boolean
+  installedLocalName?: string
+  installedPortName?: string
+}
+
+export interface LocalDriverList {
+  drivers: string[]
+  hasMicrosoftIpp: boolean
+  suggestedDriver?: string
+  supportsNativeWizard: boolean
+  os: string
+}
+
+export interface LocalInstallRequest {
+  hostId: string
+  printerId: string
+  printerName: string
+  mode: 'raw' | 'ipp'
+  driverName: string
+  infPath?: string
+  localPort?: number
+  localRawPort?: number
+  resourcePath?: string
+  setDefault?: boolean
+}
+
+export interface LocalInstallResult {
+  printerName: string
+  portName: string
+  driverName: string
+  mode: string
+  message: string
 }
 
 export interface RemoteHostView {

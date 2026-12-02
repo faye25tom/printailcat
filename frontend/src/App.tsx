@@ -6,7 +6,7 @@ import { RemotePrintersTab } from './components/RemotePrintersTab'
 import { HostSharingTab } from './components/HostSharingTab'
 import { JobsTab } from './components/JobsTab'
 import { SettingsTab } from './components/SettingsTab'
-import { ManualPrinterModal, PairHostModal, QuickPrintModal } from './components/Modals'
+import { InstallLocalPrinterModal, ManualPrinterModal, PairHostModal, QuickPrintModal } from './components/Modals'
 
 type Tab = 'remote' | 'host' | 'jobs' | 'settings'
 
@@ -50,6 +50,7 @@ function AppContent() {
   const [showPairModal, setShowPairModal] = useState(false)
   const [showManualModal, setShowManualModal] = useState(false)
   const [quickPrintTarget, setQuickPrintTarget] = useState<RemotePrinterView | null>(null)
+  const [installLocalTarget, setInstallLocalTarget] = useState<RemotePrinterView | null>(null)
   const [toast, setToast] = useState<{ msg: string; err?: boolean } | null>(null)
 
   const notify = useCallback((msg: string, err = false) => {
@@ -189,6 +190,19 @@ function AppContent() {
               hosts={state.remoteHosts}
               onOpenPairModal={() => setShowPairModal(true)}
               onOpenQuickPrint={(p) => setQuickPrintTarget(p)}
+              onOpenInstallLocal={(p) => setInstallLocalTarget(p)}
+              onPrintTestPage={(printerName) =>
+                void runAction(() => api.printLocalTestPage(printerName), `已向「${printerName}」发送测试页`)
+              }
+              onOpenPrinterProperties={(printerName) =>
+                void runAction(() => api.openLocalPrinterProperties(printerName))
+              }
+              onUninstallLocal={(printerName, portName) =>
+                void runAction(
+                  () => api.uninstallLocalPrinter(printerName, portName),
+                  `已从本机移除「${printerName}」`,
+                )
+              }
               onRemoveHost={(id, name) =>
                 void runAction(() => api.removeRemoteHost(id), `已移除主机「${name}」`)
               }
@@ -256,6 +270,18 @@ function AppContent() {
             await api.quickPrint(quickPrintTarget.hostId, quickPrintTarget.id, file, opts)
             await loadState()
             notify(`已提交打印任务：${file.name}`)
+          }}
+        />
+      )}
+
+      {installLocalTarget && (
+        <InstallLocalPrinterModal
+          printer={installLocalTarget}
+          onClose={() => setInstallLocalTarget(null)}
+          onSubmit={async (req) => {
+            const res = await api.installRemotePrinter(req)
+            await loadState()
+            notify(res.message || `已添加到本机：${res.printerName}`)
           }}
         />
       )}

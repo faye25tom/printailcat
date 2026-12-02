@@ -27,11 +27,15 @@ import (
 // RemotePrinterView represents a remote printer plus its local proxy URL for UI display.
 type RemotePrinterView struct {
 	RemotePrinterDTO
-	HostID        string `json:"hostId"`
-	HostName      string `json:"hostName"`
-	LocalPort     int    `json:"localPort"`
-	LocalURL      string `json:"localUrl"`
-	MDNSPublished bool   `json:"mdnsPublished"`
+	HostID             string `json:"hostId"`
+	HostName           string `json:"hostName"`
+	LocalPort          int    `json:"localPort"`
+	LocalURL           string `json:"localUrl"`
+	LocalRawPort       int    `json:"localRawPort,omitempty"`
+	LocalRawAddr       string `json:"localRawAddr,omitempty"`
+	MDNSPublished      bool   `json:"mdnsPublished"`
+	InstalledLocalName string `json:"installedLocalName,omitempty"`
+	InstalledPortName  string `json:"installedPortName,omitempty"`
 }
 
 // RemoteHostView summarizes a paired remote host and its live connection state.
@@ -82,6 +86,8 @@ type localPrinterProxy struct {
 	hostName string
 	ln       net.Listener
 	port     int
+	rawLn    net.Listener
+	rawPort  int
 	bindAll  bool
 }
 
@@ -293,6 +299,8 @@ func (m *ClientManager) ListHosts() []RemoteHostView {
 	}
 	m.mu.Unlock()
 
+	installed := printer.FindInstalledLocalPrinters()
+
 	views := make([]RemoteHostView, 0, len(snap.RemoteHosts))
 	for _, rh := range snap.RemoteHosts {
 		view := RemoteHostView{
@@ -318,13 +326,36 @@ func (m *ClientManager) ListHosts() []RemoteHostView {
 				if scheme == "socket" {
 					rp = ""
 				}
+				localURL := fmt.Sprintf("%s://127.0.0.1:%d%s", scheme, px.port, rp)
+				var rawAddr string
+				if px.rawPort > 0 {
+					rawAddr = fmt.Sprintf("127.0.0.1:%d", px.rawPort)
+				}
+
+				expectedRawPort := printer.PortNameForRemote(rh.ID, px.dto.ID)
+				expectedSocketURI := ""
+				if px.rawPort > 0 {
+					expectedSocketURI = fmt.Sprintf("socket://127.0.0.1:%d", px.rawPort)
+				}
+				expectedIPPPort := ""
+				expectedIPPURI := ""
+				if px.dto.Protocol == "ipp" {
+					expectedIPPPort = fmt.Sprintf("http://127.0.0.1:%d%s", px.port, rp)
+					expectedIPPURI = fmt.Sprintf("ipp://127.0.0.1:%d%s", px.port, rp)
+				}
+				installedName, installedPort := matchInstalledLocalPrinter(installed, expectedRawPort, expectedSocketURI, expectedIPPPort, expectedIPPURI)
+
 				view.Printers = append(view.Printers, RemotePrinterView{
-					RemotePrinterDTO: px.dto,
-					HostID:           rh.ID,
-					HostName:         rh.Name,
-					LocalPort:        px.port,
-					LocalURL:         fmt.Sprintf("%s://127.0.0.1:%d%s", scheme, px.port, rp),
-					MDNSPublished:    true,
+					RemotePrinterDTO:   px.dto,
+					HostID:             rh.ID,
+					HostName:           rh.Name,
+					LocalPort:          px.port,
+					LocalURL:           localURL,
+					LocalRawPort:       px.rawPort,
+					LocalRawAddr:       rawAddr,
+					MDNSPublished:      true,
+					InstalledLocalName: installedName,
+					InstalledPortName:  installedPort,
 				})
 			}
 			hc.mu.Unlock()
@@ -332,6 +363,17 @@ func (m *ClientManager) ListHosts() []RemoteHostView {
 		views = append(views, view)
 	}
 	return views
+}
+
+func matchInstalledLocalPrinter(installed map[string]string, candidates ...string) (name string, port string) {
+	for p, n := range installed {
+		for _, c := range candidates {
+			if c != "" && strings.EqualFold(p, c) {
+				return n, p
+			}
+		}
+	}
+	return "", ""
 }
 
 // QuickPrint submits a file directly to a remote printer over tailcat.
@@ -505,8 +547,11 @@ func (m *ClientManager) reconcileProxies(ctx context.Context, hc *hostConn, remo
 
 	for id, px := range hc.proxies {
 		next, ok := want[id]
-		if !ok || px.dto.VirtualPort != next.VirtualPort || px.bindAll != bindAll {
+		if !ok || px.dto.VirtualPort != next.VirtualPort || px.dto.RawVirtualPort != next.RawVirtualPort || px.bindAll != bindAll {
 			_ = px.ln.Close()
+			if px.rawLn != nil {
+				_ = px.rawLn.Close()
+			}
 			delete(hc.proxies, id)
 		} else {
 			px.dto = next
@@ -522,23 +567,52 @@ func (m *ClientManager) reconcileProxies(ctx context.Context, hc *hostConn, remo
 		if _, exists := hc.proxies[id]; exists {
 			continue
 		}
-		ln, err := net.Listen("tcp", net.JoinHostPort(bindIP, "0"))
+		ln, port, err := m.listenPersistentPort(bindIP, hc.cfg.ID+":"+p.ID+":ipp", 19100)
 		if err != nil {
 			log.Printf("client proxy listen failed for %s: %v", p.Name, err)
 			continue
 		}
-		port := ln.Addr().(*net.TCPAddr).Port
+
+		var rawLn net.Listener
+		rawPort := 0
+		if p.Protocol == "raw" {
+			rawPort = port
+		} else if p.RawVirtualPort > 0 {
+			if rln, rp, rerr := m.listenPersistentPort("127.0.0.1", hc.cfg.ID+":"+p.ID+":raw", 19600); rerr == nil {
+				rawLn = rln
+				rawPort = rp
+				go serveLocalProxy(ctx, rawLn, hc.tc, p.RawVirtualPort)
+			} else {
+				log.Printf("client raw proxy listen failed for %s: %v", p.Name, rerr)
+			}
+		}
+
 		px := &localPrinterProxy{
 			dto:      p,
 			hostID:   hc.cfg.ID,
 			hostName: hc.cfg.Name,
 			ln:       ln,
 			port:     port,
+			rawLn:    rawLn,
+			rawPort:  rawPort,
 			bindAll:  bindAll,
 		}
 		hc.proxies[id] = px
 		go serveLocalProxy(ctx, ln, hc.tc, p.VirtualPort)
 	}
+}
+
+func (m *ClientManager) listenPersistentPort(bindIP, key string, basePort int) (net.Listener, int, error) {
+	if preferred, err := m.cfgStore.EnsureLocalPort(key, basePort); err == nil && preferred > 0 {
+		if ln, lerr := net.Listen("tcp", net.JoinHostPort(bindIP, strconv.Itoa(preferred))); lerr == nil {
+			return ln, preferred, nil
+		}
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort(bindIP, "0"))
+	if err != nil {
+		return nil, 0, err
+	}
+	return ln, ln.Addr().(*net.TCPAddr).Port, nil
 }
 
 func (m *ClientManager) syncBroadcaster() {
@@ -581,6 +655,9 @@ func (hc *hostConn) close() {
 	hc.mu.Lock()
 	for id, px := range hc.proxies {
 		_ = px.ln.Close()
+		if px.rawLn != nil {
+			_ = px.rawLn.Close()
+		}
 		delete(hc.proxies, id)
 	}
 	hc.mu.Unlock()

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	_ "github.com/faye25tom/printailcat/internal/appinit"
 	"github.com/tailscale/tailcat"
 	"tailscale.com/types/key"
 )
@@ -61,6 +62,7 @@ type Config struct {
 	ManualPrinters   []ManualPrinter `json:"manualPrinters"`
 	LANBroadcast     bool            `json:"lanBroadcast"`
 	WebPort          int             `json:"webPort"`
+	LocalPortMap     map[string]int  `json:"localPortMap,omitempty"`
 }
 
 // Store manages thread-safe access and atomic persistence of Config.
@@ -111,6 +113,7 @@ func LoadOrCreateAt(path string) (*Store, error) {
 		DisabledPrinters: map[string]bool{},
 		ManualPrinters:   []ManualPrinter{},
 		WebPort:          defaultPort,
+		LocalPortMap:     map[string]int{},
 	}
 
 	dirty := false
@@ -161,6 +164,10 @@ func ensureDefaults(cfg *Config) bool {
 	}
 	if cfg.ManualPrinters == nil {
 		cfg.ManualPrinters = []ManualPrinter{}
+	}
+	if cfg.LocalPortMap == nil {
+		cfg.LocalPortMap = map[string]int{}
+		changed = true
 	}
 
 	var nodeKey key.NodePrivate
@@ -328,6 +335,37 @@ func (s *Store) RemoveRemoteHost(id string) error {
 	})
 }
 
+// EnsureLocalPort returns a deterministic, persistent localhost proxy port for key,
+// allocating the lowest unused port in [basePort, basePort+499] if not yet assigned.
+func (s *Store) EnsureLocalPort(key string, basePort int) (int, error) {
+	if existing := s.Snapshot().LocalPortMap[key]; existing > 0 {
+		return existing, nil
+	}
+	var assigned int
+	err := s.Update(func(c *Config) error {
+		if c.LocalPortMap == nil {
+			c.LocalPortMap = map[string]int{}
+		}
+		if existing := c.LocalPortMap[key]; existing > 0 {
+			assigned = existing
+			return nil
+		}
+		used := make(map[int]bool, len(c.LocalPortMap))
+		for _, p := range c.LocalPortMap {
+			used[p] = true
+		}
+		for candidate := basePort; candidate < basePort+500; candidate++ {
+			if !used[candidate] {
+				c.LocalPortMap[key] = candidate
+				assigned = candidate
+				return nil
+			}
+		}
+		return fmt.Errorf("no free persistent port slots available near %d", basePort)
+	})
+	return assigned, err
+}
+
 func (s *Store) saveLocked() error {
 	raw, err := json.MarshalIndent(s.cfg, "", "  ")
 	if err != nil {
@@ -355,6 +393,10 @@ func cloneConfig(src *Config) Config {
 	out.DisabledPrinters = make(map[string]bool, len(src.DisabledPrinters))
 	for k, v := range src.DisabledPrinters {
 		out.DisabledPrinters[k] = v
+	}
+	out.LocalPortMap = make(map[string]int, len(src.LocalPortMap))
+	for k, v := range src.LocalPortMap {
+		out.LocalPortMap[k] = v
 	}
 	return out
 }

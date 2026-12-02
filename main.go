@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 
+	_ "github.com/faye25tom/printailcat/internal/appinit"
 	"github.com/faye25tom/printailcat/frontend"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"

@@ -5,10 +5,11 @@ import (
 )
 
 const (
-	ControlPort       uint16 = 80
-	BasePrinterPort   uint16 = 10000
-	MaxPrinterSlots   uint16 = 1000
-	MaxQuickPrintSize        = 128 << 20 // 128 MiB
+	ControlPort        uint16 = 80
+	BasePrinterPort    uint16 = 10000
+	BaseRawPrinterPort uint16 = 12000
+	MaxPrinterSlots    uint16 = 1000
+	MaxQuickPrintSize         = 128 << 20 // 128 MiB
 )
 
 // PairRequest is sent by a Client to POST /api/v1/pair over tailcat.
@@ -43,6 +44,7 @@ type RemotePrinterDTO struct {
 	Protocol        string              `json:"protocol"` // "ipp" or "raw"
 	ResourcePath    string              `json:"resourcePath"`
 	VirtualPort     uint16              `json:"virtualPort"`
+	RawVirtualPort  uint16              `json:"rawVirtualPort,omitempty"`
 	Formats         []string            `json:"formats"`
 	ColorSupported  bool                `json:"colorSupported"`
 	DuplexSupported bool                `json:"duplexSupported"`

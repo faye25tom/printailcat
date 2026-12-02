@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
-import { Save } from 'lucide-react'
+import { RefreshCw, Save, Terminal } from 'lucide-react'
+import { api } from '../api'
 import { AppState } from '../types'
 
 interface Props {
@@ -11,11 +12,28 @@ export const SettingsTab: React.FC<Props> = ({ state, onSave }) => {
   const [deviceName, setDeviceName] = useState(state.deviceName)
   const [lanBroadcast, setLanBroadcast] = useState(state.lanBroadcast)
   const [saving, setSaving] = useState(false)
+  const [logs, setLogs] = useState<string[]>([])
+  const [loadingLogs, setLoadingLogs] = useState(false)
+
+  const loadLogs = async () => {
+    setLoadingLogs(true)
+    try {
+      setLogs(await api.getRecentLogs())
+    } catch {
+      // ignore
+    } finally {
+      setLoadingLogs(false)
+    }
+  }
 
   useEffect(() => {
     setDeviceName(state.deviceName)
     setLanBroadcast(state.lanBroadcast)
   }, [state.deviceName, state.lanBroadcast])
+
+  useEffect(() => {
+    void loadLogs()
+  }, [])
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -85,6 +103,26 @@ export const SettingsTab: React.FC<Props> = ({ state, onSave }) => {
           </span>
           <span className="font-mono text-slate-400">github.com/faye25tom/printailcat (MIT)</span>
         </div>
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+            <Terminal className="h-4 w-4 text-slate-500" />
+            运行诊断日志（最近 {logs.length} 条）
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadLogs()}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+          >
+            <RefreshCw className={`h-3 w-3 ${loadingLogs ? 'animate-spin' : ''}`} />
+            刷新日志
+          </button>
+        </div>
+        <pre className="mt-3 max-h-60 overflow-auto rounded-xl bg-slate-900 p-3 font-mono text-[11px] leading-relaxed text-slate-200">
+          {logs.length > 0 ? logs.join('\n') : '暂无日志输出'}
+        </pre>
       </div>
     </div>
   )

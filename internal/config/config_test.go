@@ -98,3 +98,29 @@ func TestTrustedClientsAndRemoteHosts(t *testing.T) {
 		}
 	}
 }
+
+func TestEnsureLocalPortDeterministicAndUnique(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	s, err := LoadOrCreateAt(cfgPath)
+	if err != nil {
+		t.Fatalf("LoadOrCreateAt: %v", err)
+	}
+
+	p1, err := s.EnsureLocalPort("host1:p1:ipp", 19100)
+	if err != nil || p1 != 19100 {
+		t.Fatalf("EnsureLocalPort first = (%d, %v), want (19100, nil)", p1, err)
+	}
+	p2, err := s.EnsureLocalPort("host1:p2:ipp", 19100)
+	if err != nil || p2 != 19101 {
+		t.Fatalf("EnsureLocalPort second = (%d, %v), want (19101, nil)", p2, err)
+	}
+	// Reload from disk and verify stability
+	s2, err := LoadOrCreateAt(cfgPath)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	p1Again, err := s2.EnsureLocalPort("host1:p1:ipp", 19100)
+	if err != nil || p1Again != p1 {
+		t.Fatalf("EnsureLocalPort after reload = (%d, %v), want (%d, nil)", p1Again, err, p1)
+	}
+}

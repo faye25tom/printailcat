@@ -154,6 +154,46 @@ const legacyConsoleHTML = `<!DOCTYPE html>
         </div>
         <div id="remote-hosts-box" class="muted">暂无已配对的远端主机</div>
       </div>
+
+      <div id="install-local-box" class="card" style="display:none; border-color:#6366f1;">
+        <div style="overflow:hidden; margin-bottom:10px;">
+          <div class="card-title" style="float:left; margin:0;">添加到本机系统打印机与安装驱动</div>
+          <button type="button" class="btn btn-sm" style="float:right;" onclick="closeInstallLocal()">关闭</button>
+        </div>
+        <div id="inst-target-label" class="muted" style="margin-bottom:10px;"></div>
+        <form onsubmit="return submitInstallLocal();">
+          <div class="row">
+            <span class="label">本机显示名称</span>
+            <input id="inst-name" class="input input-wide" type="text" />
+          </div>
+          <div class="row">
+            <span class="label">连接与驱动模式</span>
+            <select id="inst-mode" class="input" style="width:100%;" onchange="onLegacyModeChange()">
+              <option value="raw">原厂驱动模式 (RAW 端口 — 兼容 Win7–11 安装任意原厂驱动)</option>
+              <option value="ipp">免驱 IPP 模式 (Win10/11 / macOS / Linux 免安装原厂驱动)</option>
+            </select>
+          </div>
+          <div class="row">
+            <span class="label">本机已安装驱动列表 <button type="button" class="btn btn-sm" onclick="loadLegacyDrivers()">刷新驱动</button> <button type="button" class="btn btn-sm" onclick="openDriverWizard()">Windows 驱动安装向导</button></span>
+            <select id="inst-driver-sel" class="input" style="width:100%;" onchange="onLegacyDriverSelect()">
+              <option value="">-- 正在加载本机驱动 --</option>
+            </select>
+          </div>
+          <div class="row">
+            <span class="label">驱动名称（须与已安装驱动或 INF 中的型号名称一致）</span>
+            <input id="inst-driver" class="input input-wide" type="text" placeholder="如：EPSON L6260 Series 或 Microsoft IPP Class Driver" />
+          </div>
+          <div class="row">
+            <span class="label">可选：原厂驱动 INF 文件完整路径（若本机尚未安装该驱动可填写）</span>
+            <input id="inst-inf" class="input input-wide mono" type="text" placeholder="如：D:\Drivers\EPSON\E_WF21NE.INF" />
+          </div>
+          <div class="row">
+            <label style="cursor:pointer;"><input id="inst-default" type="checkbox" /> 添加后设为系统默认打印机</label>
+          </div>
+          <div class="muted" style="margin-bottom:10px;">提示：添加打印机与端口时会弹出一次管理员权限确认 (UAC)，请点击「是」。</div>
+          <button type="submit" id="inst-submit-btn" class="btn btn-primary">确认添加到本机</button>
+        </form>
+      </div>
     </div>
 
     <!-- JOBS TAB -->
@@ -182,6 +222,15 @@ const legacyConsoleHTML = `<!DOCTYPE html>
           <button type="submit" class="btn btn-primary">保存设置</button>
         </form>
         <div id="version-box" class="muted" style="margin-top:16px;"></div>
+      </div>
+
+      <div class="card">
+        <div style="overflow:hidden; margin-bottom:8px;">
+          <div class="card-title" style="float:left; margin:0;">运行诊断日志</div>
+          <button type="button" class="btn btn-sm" style="float:right;" onclick="loadLogs()">刷新日志</button>
+        </div>
+        <div id="log-path-box" class="muted" style="margin-bottom:6px;"></div>
+        <textarea id="logs-box" class="input input-wide mono" rows="12" readonly="readonly" style="font-size:12px; background:#f8fafc;"></textarea>
       </div>
     </div>
   </div>
@@ -251,6 +300,9 @@ const legacyConsoleHTML = `<!DOCTYPE html>
         var t = tabs[i];
         byId('panel-' + t).className = (t === name) ? 'panel panel-active' : 'panel';
         byId('tab-btn-' + t).className = (t === name) ? 'tab-btn tab-btn-active' : 'tab-btn';
+      }
+      if (name === 'settings') {
+        loadLogs();
       }
     }
 
@@ -432,10 +484,24 @@ const legacyConsoleHTML = `<!DOCTYPE html>
         if (ps.length === 0) {
           html += '<div class="muted" style="margin-top:6px;">暂无共享打印机</div>';
         } else {
-          html += '<table><tr><th>打印机</th><th>类型</th><th>本地代理地址</th></tr>';
+          html += '<table><tr><th>打印机</th><th>类型</th><th>本地代理地址</th><th>本机系统打印机</th></tr>';
           for (var j = 0; j < ps.length; j++) {
             var p = ps[j];
-            html += '<tr><td>' + esc(p.name) + '</td><td>' + esc(kindLabel(p.kind)) + '</td><td class="mono">' + esc(p.localUrl) + '</td></tr>';
+            html += '<tr>';
+            html += '<td><strong>' + esc(p.name) + '</strong>' + (p.driver ? '<div class="muted">' + esc(p.driver) + '</div>' : '') + '</td>';
+            html += '<td>' + esc(kindLabel(p.kind)) + '</td>';
+            html += '<td class="mono" style="font-size:12px;">' + esc(p.localUrl) + (p.localRawAddr ? ('<div class="muted">RAW: ' + esc(p.localRawAddr) + '</div>') : '') + '</td>';
+            html += '<td>';
+            if (p.installedLocalName) {
+              html += '<div style="margin-bottom:4px;"><span class="badge badge-ok">已添加：' + esc(p.installedLocalName) + '</span></div>';
+              html += '<button type="button" class="btn btn-sm" onclick="testLocalPrinter(' + i + ',' + j + ')">测试页</button> ';
+              html += '<button type="button" class="btn btn-sm" onclick="propsLocalPrinter(' + i + ',' + j + ')">属性/换驱动</button> ';
+              html += '<button type="button" class="btn btn-danger btn-sm" onclick="uninstallLocalPrinter(' + i + ',' + j + ')">移除本机</button>';
+            } else {
+              html += '<button type="button" class="btn btn-primary btn-sm" onclick="openInstallLocal(' + i + ',' + j + ')">添加到本机 / 安装驱动</button>';
+            }
+            html += '</td>';
+            html += '</tr>';
           }
           html += '</table>';
         }
@@ -592,6 +658,152 @@ const legacyConsoleHTML = `<!DOCTYPE html>
         loadState();
       });
       return false;
+    }
+
+    var installTargetPrinter = null;
+    var cachedDriverList = null;
+
+    function getRemotePrinterByIndex(hi, pi) {
+      if (!currentState || !currentState.remoteHosts) return null;
+      var h = currentState.remoteHosts[hi];
+      if (!h || !h.printers) return null;
+      return h.printers[pi] || null;
+    }
+
+    function openInstallLocal(hi, pi) {
+      var p = getRemotePrinterByIndex(hi, pi);
+      if (!p) return;
+      installTargetPrinter = p;
+      byId('inst-target-label').innerHTML = '远端打印机：[' + esc(p.hostName) + '] ' + esc(p.name) + (p.driver ? (' · 远端驱动：' + esc(p.driver)) : '');
+      var rawName = String(p.name || 'Printailcat');
+      var parts = rawName.split('\\');
+      var base = parts[parts.length - 1] || rawName;
+      byId('inst-name').value = base.replace(/[,\/!]/g, ' ') + ' (' + (p.hostName || 'Printailcat') + ')';
+      byId('inst-mode').value = p.localRawPort ? 'raw' : 'ipp';
+      byId('inst-driver').value = '';
+      byId('inst-inf').value = '';
+      byId('inst-default').checked = false;
+      byId('install-local-box').style.display = 'block';
+      loadLegacyDrivers();
+    }
+
+    function closeInstallLocal() {
+      byId('install-local-box').style.display = 'none';
+      installTargetPrinter = null;
+    }
+
+    function loadLegacyDrivers() {
+      var hint = (installTargetPrinter && installTargetPrinter.driver) ? installTargetPrinter.driver : '';
+      xhrJSON('GET', '/api/local/drivers?hint=' + encodeURIComponent(hint), null, function (err, data) {
+        if (err) { showToast(err.message, true); return; }
+        cachedDriverList = data;
+        var sel = byId('inst-driver-sel');
+        var list = (data && data.drivers) ? data.drivers : [];
+        var html = '<option value="">-- 从本机已安装驱动选择 (' + list.length + ') --</option>';
+        for (var i = 0; i < list.length; i++) {
+          html += '<option value="' + esc(list[i]) + '">' + esc(list[i]) + '</option>';
+        }
+        sel.innerHTML = html;
+        var mode = byId('inst-mode').value;
+        if (mode === 'ipp' && data && data.hasMicrosoftIpp) {
+          byId('inst-driver').value = 'Microsoft IPP Class Driver';
+        } else if (data && data.suggestedDriver && !byId('inst-driver').value) {
+          byId('inst-driver').value = data.suggestedDriver;
+          sel.value = data.suggestedDriver;
+        }
+      });
+    }
+
+    function onLegacyDriverSelect() {
+      var val = byId('inst-driver-sel').value;
+      if (val) {
+        byId('inst-driver').value = val;
+      }
+    }
+
+    function onLegacyModeChange() {
+      var mode = byId('inst-mode').value;
+      if (mode === 'ipp' && cachedDriverList && cachedDriverList.hasMicrosoftIpp) {
+        byId('inst-driver').value = 'Microsoft IPP Class Driver';
+      } else if (mode === 'raw' && cachedDriverList && cachedDriverList.suggestedDriver) {
+        byId('inst-driver').value = cachedDriverList.suggestedDriver;
+      }
+    }
+
+    function openDriverWizard() {
+      xhrJSON('POST', '/api/local/drivers/wizard', {}, function (err) {
+        if (err) { showToast(err.message, true); }
+      });
+    }
+
+    function submitInstallLocal() {
+      if (!installTargetPrinter) return false;
+      var btn = byId('inst-submit-btn');
+      btn.disabled = true;
+      btn.innerHTML = '正在添加…';
+      var payload = {
+        hostId: installTargetPrinter.hostId,
+        printerId: installTargetPrinter.id,
+        printerName: byId('inst-name').value,
+        mode: byId('inst-mode').value,
+        driverName: byId('inst-driver').value,
+        infPath: byId('inst-inf').value,
+        localPort: installTargetPrinter.localPort,
+        localRawPort: installTargetPrinter.localRawPort || 0,
+        resourcePath: installTargetPrinter.resourcePath || '',
+        setDefault: !!byId('inst-default').checked
+      };
+      xhrJSON('POST', '/api/local/printers/install', payload, function (err, res) {
+        btn.disabled = false;
+        btn.innerHTML = '确认添加到本机';
+        if (err) {
+          showToast(err.message, true);
+          return;
+        }
+        showToast((res && res.message) ? res.message : '已添加到本机打印机', false);
+        closeInstallLocal();
+        loadState();
+      });
+      return false;
+    }
+
+    function testLocalPrinter(hi, pi) {
+      var p = getRemotePrinterByIndex(hi, pi);
+      if (!p || !p.installedLocalName) return;
+      xhrJSON('POST', '/api/local/printers/testpage', { printerName: p.installedLocalName }, function (err) {
+        if (err) { showToast(err.message, true); return; }
+        showToast('已发送测试页到：' + p.installedLocalName, false);
+      });
+    }
+
+    function propsLocalPrinter(hi, pi) {
+      var p = getRemotePrinterByIndex(hi, pi);
+      if (!p || !p.installedLocalName) return;
+      xhrJSON('POST', '/api/local/printers/properties', { printerName: p.installedLocalName }, function (err) {
+        if (err) { showToast(err.message, true); }
+      });
+    }
+
+    function uninstallLocalPrinter(hi, pi) {
+      var p = getRemotePrinterByIndex(hi, pi);
+      if (!p || !p.installedLocalName) return;
+      xhrJSON('POST', '/api/local/printers/uninstall', {
+        printerName: p.installedLocalName,
+        portName: p.installedPortName || ''
+      }, function (err) {
+        if (err) { showToast(err.message, true); return; }
+        showToast('已从本机移除：' + p.installedLocalName, false);
+        loadState();
+      });
+    }
+
+    function loadLogs() {
+      xhrJSON('GET', '/api/logs', null, function (err, data) {
+        if (err) return;
+        byId('log-path-box').innerHTML = (data && data.path) ? ('日志文件：' + esc(data.path)) : '';
+        var lines = (data && data.lines) ? data.lines : [];
+        byId('logs-box').value = lines.join('\n');
+      });
     }
 
     loadState();

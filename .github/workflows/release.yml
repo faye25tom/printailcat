@@ -121,10 +121,10 @@ jobs:
           $env:CGO_ENABLED = "0"
           $env:GOOS = "windows"
           $env:GOARCH = "amd64"
-          go build -trimpath -ldflags="-H windowsgui -s -w" -o Printailcat-Win7-amd64.exe ./cmd/legacy
+          go build -tags ts_omit_useproxy -trimpath -ldflags="-H windowsgui -s -w" -o Printailcat-Win7-amd64.exe ./cmd/legacy
 
           $env:GOARCH = "386"
-          go build -trimpath -ldflags="-H windowsgui -s -w" -o Printailcat-Win7-386.exe ./cmd/legacy
+          go build -tags ts_omit_useproxy -trimpath -ldflags="-H windowsgui -s -w" -o Printailcat-Win7-386.exe ./cmd/legacy
 
       - uses: actions/upload-artifact@v4
         with:

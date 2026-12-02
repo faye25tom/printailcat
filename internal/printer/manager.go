@@ -260,6 +260,55 @@ func (m *Manager) SubmitJob(ctx context.Context, printerID, source, direction st
 	return job, err
 }
 
+// SubmitRawJob forwards pre-rendered vendor driver bytes from a RAW TCP stream
+// directly to the target OS spooler or LAN RAW printer while recording job history.
+func (m *Manager) SubmitRawJob(ctx context.Context, printerID, source string, data []byte) (PrintJob, error) {
+	p, ok := m.GetPrinter(printerID)
+	if !ok {
+		return PrintJob{}, fmt.Errorf("printer %q not found", printerID)
+	}
+	if !p.Enabled {
+		return PrintJob{}, fmt.Errorf("printer %q is disabled for sharing", p.Name)
+	}
+
+	now := time.Now().UTC()
+	job := PrintJob{
+		ID:          newJobID(),
+		PrinterID:   p.ID,
+		PrinterName: p.Name,
+		JobName:     "本机驱动打印任务",
+		Source:      source,
+		Direction:   "incoming",
+		Format:      "application/octet-stream",
+		SizeBytes:   int64(len(data)),
+		Status:      "printing",
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	m.upsertJob(job)
+
+	var err error
+	switch p.Kind {
+	case KindUSBLocal, KindWindowsShared, KindCUPS:
+		err = ExecuteOSRawPrint(ctx, p, data, job.JobName)
+	case KindLANRAW:
+		err = submitLANRAW(ctx, p, data)
+	default:
+		err = fmt.Errorf("RAW mode is not supported for printer kind %q", p.Kind)
+	}
+
+	job.Pages = 1
+	job.UpdatedAt = time.Now().UTC()
+	if err != nil {
+		job.Status = "failed"
+		job.Error = err.Error()
+	} else {
+		job.Status = "completed"
+	}
+	m.upsertJob(job)
+	return job, err
+}
+
 func submitLANIPP(ctx context.Context, p PrinterInfo, data []byte, opts PrintOptions, format string) error {
 	path := p.ResourcePath
 	if path == "" {
