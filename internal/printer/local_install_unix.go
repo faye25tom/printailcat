@@ -62,6 +62,9 @@ func InstallLocalPrinter(req LocalInstallRequest) (LocalInstallResult, error) {
 	queueName := sanitizeCUPSQueue(displayName, req.HostID, req.PrinterID)
 
 	mode := strings.ToLower(strings.TrimSpace(req.Mode))
+	if mode == "pdf" {
+		mode = "ipp"
+	}
 	if mode != "raw" {
 		mode = "ipp"
 	}

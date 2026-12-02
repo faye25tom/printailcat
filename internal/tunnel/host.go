@@ -476,10 +476,7 @@ func (h *HostTunnel) handlePrinters(w http.ResponseWriter, r *http.Request, _ ke
 		if rp == "" && prot == "ipp" {
 			rp = "/ipp/print"
 		}
-		var rawPort uint16
-		if p.Kind != printer.KindLANIPP {
-			rawPort = h.rawPortForPrinter(p.ID)
-		}
+		rawPort := h.rawPortForPrinter(p.ID)
 		out = append(out, RemotePrinterDTO{
 			ID:              p.ID,
 			Name:            p.Name,

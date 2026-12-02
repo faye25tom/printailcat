@@ -226,6 +226,13 @@ export const RemotePrintersTab: React.FC<Props> = ({
                         {p.installedLocalName ? (
                           <>
                             <button
+                              onClick={() => onOpenInstallLocal(p)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+                            >
+                              <HardDriveDownload className="h-3 w-3" />
+                              重新配置
+                            </button>
+                            <button
                               onClick={() => onPrintTestPage(p.installedLocalName!)}
                               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                             >

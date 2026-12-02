@@ -20,7 +20,7 @@ import (
 	"github.com/faye25tom/printailcat/internal/tunnel"
 )
 
-const Version = "0.1.3"
+const Version = "0.1.4"
 
 // AppState is the complete snapshot rendered by the desktop and web UIs.
 type AppState struct {

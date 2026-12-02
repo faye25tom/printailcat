@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"sort"
@@ -261,7 +262,8 @@ func (m *Manager) SubmitJob(ctx context.Context, printerID, source, direction st
 }
 
 // SubmitRawJob forwards pre-rendered vendor driver bytes from a RAW TCP stream
-// directly to the target OS spooler or LAN RAW printer while recording job history.
+// or automatically renders PDF/image payloads delivered via zero-driver PDF ports,
+// while blocking incompatible XPS/PWG-Raster streams from causing garbled output.
 func (m *Manager) SubmitRawJob(ctx context.Context, printerID, source string, data []byte) (PrintJob, error) {
 	p, ok := m.GetPrinter(printerID)
 	if !ok {
@@ -270,6 +272,13 @@ func (m *Manager) SubmitRawJob(ctx context.Context, printerID, source string, da
 	if !p.Enabled {
 		return PrintJob{}, fmt.Errorf("printer %q is disabled for sharing", p.Name)
 	}
+
+	detected, payload := classifyRawStream(data)
+	headLen := len(data)
+	if headLen > 16 {
+		headLen = 16
+	}
+	log.Printf("host raw job on %q from %s: %d bytes, detected=%s, head=%x", p.Name, source, len(data), detected, data[:headLen])
 
 	now := time.Now().UTC()
 	job := PrintJob{
@@ -285,19 +294,54 @@ func (m *Manager) SubmitRawJob(ctx context.Context, printerID, source string, da
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
+
+	isRenderable := detected == "application/pdf" || strings.HasPrefix(detected, "image/")
+	if isRenderable {
+		job.Format = detected
+		job.JobName = "本机打印机任务 (PDF/图像)"
+		job.Status = "rendering"
+	}
 	m.upsertJob(job)
 
+	pages := 1
 	var err error
-	switch p.Kind {
-	case KindUSBLocal, KindWindowsShared, KindCUPS:
-		err = ExecuteOSRawPrint(ctx, p, data, job.JobName)
-	case KindLANRAW:
-		err = submitLANRAW(ctx, p, data)
-	default:
-		err = fmt.Errorf("RAW mode is not supported for printer kind %q", p.Kind)
+
+	if isRenderable {
+		opts := NormalizeOptions(PrintOptions{
+			JobName: job.JobName,
+			Format:  detected,
+		})
+		switch p.Kind {
+		case KindUSBLocal, KindWindowsShared, KindCUPS:
+			job.Status = "printing"
+			job.UpdatedAt = time.Now().UTC()
+			m.upsertJob(job)
+			pages, err = ExecuteOSPrint(ctx, p, payload, opts)
+		case KindLANIPP:
+			err = submitLANIPP(ctx, p, payload, opts, detected)
+		case KindLANRAW:
+			err = submitLANRAW(ctx, p, data)
+		default:
+			err = fmt.Errorf("unsupported printer kind %q", p.Kind)
+		}
+	} else if (detected == "unsupported/xps" || detected == "unsupported/raster") && p.Kind != KindLANRAW {
+		if detected == "unsupported/xps" {
+			err = errors.New("检测到客户端发送了 XPS/OpenXPS 数据，直接 RAW 输出会导致乱码。请在客户端将本机打印机改用「免驱通用模式 (Microsoft Print To PDF)」，或安装与主机一致的原厂驱动。")
+		} else {
+			err = errors.New("检测到客户端发送了 PWG/URF 光栅数据（常见于把 Microsoft IPP Class Driver 绑定到 RAW 端口），直接输出会导致乱码。请改用「免驱通用模式 (Microsoft Print To PDF)」或安装原厂驱动。")
+		}
+	} else {
+		switch p.Kind {
+		case KindUSBLocal, KindWindowsShared, KindCUPS:
+			err = ExecuteOSRawPrint(ctx, p, payload, job.JobName)
+		case KindLANRAW:
+			err = submitLANRAW(ctx, p, data)
+		default:
+			err = fmt.Errorf("RAW mode is not supported for printer kind %q", p.Kind)
+		}
 	}
 
-	job.Pages = 1
+	job.Pages = pages
 	job.UpdatedAt = time.Now().UTC()
 	if err != nil {
 		job.Status = "failed"
@@ -307,6 +351,54 @@ func (m *Manager) SubmitRawJob(ctx context.Context, printerID, source string, da
 	}
 	m.upsertJob(job)
 	return job, err
+}
+
+func classifyRawStream(data []byte) (string, []byte) {
+	if len(data) == 0 {
+		return "raw", data
+	}
+	if bytes.HasPrefix(data, []byte("%PDF-")) {
+		return "application/pdf", data
+	}
+
+	// Handle PJL-wrapped PDF streams sometimes emitted by Windows PDF/Universal drivers.
+	scanLimit := len(data)
+	if scanLimit > 4096 {
+		scanLimit = 4096
+	}
+	if idx := bytes.Index(data[:scanLimit], []byte("%PDF-")); idx > 0 {
+		trimmed := data[idx:]
+		if eofIdx := bytes.LastIndex(trimmed, []byte("%%EOF")); eofIdx >= 0 {
+			end := eofIdx + len("%%EOF")
+			for end < len(trimmed) && (trimmed[end] == '\r' || trimmed[end] == '\n') {
+				end++
+			}
+			if bytes.Contains(trimmed[end:], []byte("\x1b%-12345X")) {
+				trimmed = trimmed[:end]
+			}
+		}
+		return "application/pdf", trimmed
+	}
+
+	if bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")) {
+		return "image/png", data
+	}
+	if len(data) >= 3 && data[0] == 0xff && data[1] == 0xd8 && data[2] == 0xff {
+		return "image/jpeg", data
+	}
+	if bytes.HasPrefix(data, []byte("GIF87a")) || bytes.HasPrefix(data, []byte("GIF89a")) {
+		return "image/gif", data
+	}
+	if bytes.HasPrefix(data, []byte("BM")) {
+		return "image/bmp", data
+	}
+	if bytes.HasPrefix(data, []byte("PK\x03\x04")) {
+		return "unsupported/xps", nil
+	}
+	if bytes.HasPrefix(data, []byte("RaS2")) || bytes.HasPrefix(data, []byte("UNIRAST")) {
+		return "unsupported/raster", nil
+	}
+	return "raw", data
 }
 
 func submitLANIPP(ctx context.Context, p PrinterInfo, data []byte, opts PrintOptions, format string) error {

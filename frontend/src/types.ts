@@ -74,7 +74,10 @@ export interface RemotePrinterView {
 
 export interface LocalDriverList {
   drivers: string[]
+  hasMicrosoftPdf: boolean
+  microsoftPdfDriver?: string
   hasMicrosoftIpp: boolean
+  matchedVendorDriver?: string
   suggestedDriver?: string
   supportsNativeWizard: boolean
   os: string
@@ -84,7 +87,7 @@ export interface LocalInstallRequest {
   hostId: string
   printerId: string
   printerName: string
-  mode: 'raw' | 'ipp'
+  mode: 'pdf' | 'raw' | 'ipp'
   driverName: string
   infPath?: string
   localPort?: number

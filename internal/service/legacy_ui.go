@@ -169,23 +169,27 @@ const legacyConsoleHTML = `<!DOCTYPE html>
           <div class="row">
             <span class="label">连接与驱动模式</span>
             <select id="inst-mode" class="input" style="width:100%;" onchange="onLegacyModeChange()">
-              <option value="raw">原厂驱动模式 (RAW 端口 — 兼容 Win7–11 安装任意原厂驱动)</option>
-              <option value="ipp">免驱 IPP 模式 (Win10/11 / macOS / Linux 免安装原厂驱动)</option>
+              <option value="pdf">免驱通用模式 (Win10/11 推荐，无需原厂驱动，避免乱码)</option>
+              <option value="raw">原厂驱动模式 (RAW 端口 — 兼容 Win7–11，须安装主机同型号驱动)</option>
+              <option value="ipp">系统 IPP 模式 (macOS / Linux / Win10+)</option>
             </select>
           </div>
-          <div class="row">
-            <span class="label">本机已安装驱动列表 <button type="button" class="btn btn-sm" onclick="loadLegacyDrivers()">刷新驱动</button> <button type="button" class="btn btn-sm" onclick="openDriverWizard()">Windows 驱动安装向导</button></span>
-            <select id="inst-driver-sel" class="input" style="width:100%;" onchange="onLegacyDriverSelect()">
-              <option value="">-- 正在加载本机驱动 --</option>
-            </select>
-          </div>
-          <div class="row">
-            <span class="label">驱动名称（须与已安装驱动或 INF 中的型号名称一致）</span>
-            <input id="inst-driver" class="input input-wide" type="text" placeholder="如：EPSON L6260 Series 或 Microsoft IPP Class Driver" />
-          </div>
-          <div class="row">
-            <span class="label">可选：原厂驱动 INF 文件完整路径（若本机尚未安装该驱动可填写）</span>
-            <input id="inst-inf" class="input input-wide mono" type="text" placeholder="如：D:\Drivers\EPSON\E_WF21NE.INF" />
+          <div id="inst-driver-hint" class="info-box" style="display:none; margin-bottom:10px;"></div>
+          <div id="inst-raw-fields">
+            <div class="row">
+              <span class="label">本机已安装驱动列表 <button type="button" class="btn btn-sm" onclick="loadLegacyDrivers(false)">刷新驱动</button> <button type="button" class="btn btn-sm" onclick="openDriverWizard()">Windows 驱动安装向导</button></span>
+              <select id="inst-driver-sel" class="input" style="width:100%;" onchange="onLegacyDriverSelect()">
+                <option value="">-- 正在加载本机驱动 --</option>
+              </select>
+            </div>
+            <div class="row">
+              <span class="label">驱动名称（须与已安装原厂驱动或 INF 中的型号名称一致）</span>
+              <input id="inst-driver" class="input input-wide" type="text" placeholder="如：EPSON L6260 Series" />
+            </div>
+            <div id="inst-inf-row" class="row">
+              <span class="label">可选：原厂驱动 INF 文件完整路径（若本机尚未安装该驱动可填写）</span>
+              <input id="inst-inf" class="input input-wide mono" type="text" placeholder="如：D:\Drivers\EPSON\E_WF21NE.INF" />
+            </div>
           </div>
           <div class="row">
             <label style="cursor:pointer;"><input id="inst-default" type="checkbox" /> 添加后设为系统默认打印机</label>
@@ -494,6 +498,7 @@ const legacyConsoleHTML = `<!DOCTYPE html>
             html += '<td>';
             if (p.installedLocalName) {
               html += '<div style="margin-bottom:4px;"><span class="badge badge-ok">已添加：' + esc(p.installedLocalName) + '</span></div>';
+              html += '<button type="button" class="btn btn-sm" onclick="openInstallLocal(' + i + ',' + j + ')">重新配置</button> ';
               html += '<button type="button" class="btn btn-sm" onclick="testLocalPrinter(' + i + ',' + j + ')">测试页</button> ';
               html += '<button type="button" class="btn btn-sm" onclick="propsLocalPrinter(' + i + ',' + j + ')">属性/换驱动</button> ';
               html += '<button type="button" class="btn btn-danger btn-sm" onclick="uninstallLocalPrinter(' + i + ',' + j + ')">移除本机</button>';
@@ -679,12 +684,14 @@ const legacyConsoleHTML = `<!DOCTYPE html>
       var parts = rawName.split('\\');
       var base = parts[parts.length - 1] || rawName;
       byId('inst-name').value = base.replace(/[,\/!]/g, ' ') + ' (' + (p.hostName || 'Printailcat') + ')';
-      byId('inst-mode').value = p.localRawPort ? 'raw' : 'ipp';
+      byId('inst-mode').value = p.localRawPort ? 'pdf' : 'ipp';
       byId('inst-driver').value = '';
       byId('inst-inf').value = '';
       byId('inst-default').checked = false;
+      byId('inst-driver-hint').style.display = 'none';
       byId('install-local-box').style.display = 'block';
-      loadLegacyDrivers();
+      syncLegacyInstallModeUI();
+      loadLegacyDrivers(true);
     }
 
     function closeInstallLocal() {
@@ -692,7 +699,39 @@ const legacyConsoleHTML = `<!DOCTYPE html>
       installTargetPrinter = null;
     }
 
-    function loadLegacyDrivers() {
+    function syncLegacyInstallModeUI() {
+      var mode = byId('inst-mode').value;
+      byId('inst-raw-fields').style.display = (mode === 'pdf') ? 'none' : 'block';
+      byId('inst-inf-row').style.display = (mode === 'raw') ? 'block' : 'none';
+      updateLegacyDriverHint();
+    }
+
+    function updateLegacyDriverHint() {
+      var hintEl = byId('inst-driver-hint');
+      if (!cachedDriverList) {
+        hintEl.style.display = 'none';
+        return;
+      }
+      var mode = byId('inst-mode').value;
+      var remoteDrv = (installTargetPrinter && installTargetPrinter.driver) ? installTargetPrinter.driver : '未知型号';
+      if (cachedDriverList.matchedVendorDriver) {
+        hintEl.className = 'info-box';
+        hintEl.style.display = 'block';
+        hintEl.innerHTML = '已在本机匹配到与主机一致的原厂驱动：<strong>' + esc(cachedDriverList.matchedVendorDriver) + '</strong>';
+      } else if (mode === 'pdf') {
+        hintEl.className = 'info-box';
+        hintEl.style.display = 'block';
+        hintEl.innerHTML = '未在本机检测到原厂驱动（' + esc(remoteDrv) + '），将使用系统内置 <strong>Microsoft Print To PDF</strong> 零驱动矢量通道静默打印，避免乱码。';
+      } else if (mode === 'raw') {
+        hintEl.className = 'err-box';
+        hintEl.style.display = 'block';
+        hintEl.innerHTML = '提示：未在本机检测到「' + esc(remoteDrv) + '」原厂驱动。切勿选择 Microsoft IPP / XPS 等通用驱动用于 RAW 模式（会造成乱码）；请填写对应原厂驱动/INF 路径，或直接使用左侧「快速打印文件」。';
+      } else {
+        hintEl.style.display = 'none';
+      }
+    }
+
+    function loadLegacyDrivers(isInitial) {
       var hint = (installTargetPrinter && installTargetPrinter.driver) ? installTargetPrinter.driver : '';
       xhrJSON('GET', '/api/local/drivers?hint=' + encodeURIComponent(hint), null, function (err, data) {
         if (err) { showToast(err.message, true); return; }
@@ -704,13 +743,29 @@ const legacyConsoleHTML = `<!DOCTYPE html>
           html += '<option value="' + esc(list[i]) + '">' + esc(list[i]) + '</option>';
         }
         sel.innerHTML = html;
-        var mode = byId('inst-mode').value;
-        if (mode === 'ipp' && data && data.hasMicrosoftIpp) {
-          byId('inst-driver').value = 'Microsoft IPP Class Driver';
-        } else if (data && data.suggestedDriver && !byId('inst-driver').value) {
-          byId('inst-driver').value = data.suggestedDriver;
-          sel.value = data.suggestedDriver;
+
+        if (isInitial && data) {
+          if (data.os === 'windows') {
+            if (data.matchedVendorDriver && installTargetPrinter && installTargetPrinter.localRawPort) {
+              byId('inst-mode').value = 'raw';
+              byId('inst-driver').value = data.matchedVendorDriver;
+              sel.value = data.matchedVendorDriver;
+            } else if (data.hasMicrosoftPdf && installTargetPrinter && installTargetPrinter.localRawPort) {
+              byId('inst-mode').value = 'pdf';
+              byId('inst-driver').value = data.microsoftPdfDriver || 'Microsoft Print To PDF';
+            } else if (installTargetPrinter && installTargetPrinter.localRawPort) {
+              byId('inst-mode').value = 'raw';
+              byId('inst-driver').value = '';
+            } else {
+              byId('inst-mode').value = 'ipp';
+              byId('inst-driver').value = 'Microsoft IPP Class Driver';
+            }
+          } else {
+            byId('inst-mode').value = 'ipp';
+            byId('inst-driver').value = 'everywhere';
+          }
         }
+        syncLegacyInstallModeUI();
       });
     }
 
@@ -723,11 +778,14 @@ const legacyConsoleHTML = `<!DOCTYPE html>
 
     function onLegacyModeChange() {
       var mode = byId('inst-mode').value;
-      if (mode === 'ipp' && cachedDriverList && cachedDriverList.hasMicrosoftIpp) {
-        byId('inst-driver').value = 'Microsoft IPP Class Driver';
-      } else if (mode === 'raw' && cachedDriverList && cachedDriverList.suggestedDriver) {
-        byId('inst-driver').value = cachedDriverList.suggestedDriver;
+      if (mode === 'pdf') {
+        byId('inst-driver').value = (cachedDriverList && cachedDriverList.microsoftPdfDriver) ? cachedDriverList.microsoftPdfDriver : 'Microsoft Print To PDF';
+      } else if (mode === 'ipp') {
+        byId('inst-driver').value = (cachedDriverList && cachedDriverList.os && cachedDriverList.os !== 'windows') ? 'everywhere' : 'Microsoft IPP Class Driver';
+      } else {
+        byId('inst-driver').value = (cachedDriverList && cachedDriverList.matchedVendorDriver) ? cachedDriverList.matchedVendorDriver : '';
       }
+      syncLegacyInstallModeUI();
     }
 
     function openDriverWizard() {
@@ -741,13 +799,14 @@ const legacyConsoleHTML = `<!DOCTYPE html>
       var btn = byId('inst-submit-btn');
       btn.disabled = true;
       btn.innerHTML = '正在添加…';
+      var instMode = byId('inst-mode').value;
       var payload = {
         hostId: installTargetPrinter.hostId,
         printerId: installTargetPrinter.id,
         printerName: byId('inst-name').value,
-        mode: byId('inst-mode').value,
+        mode: instMode,
         driverName: byId('inst-driver').value,
-        infPath: byId('inst-inf').value,
+        infPath: (instMode === 'raw') ? byId('inst-inf').value : '',
         localPort: installTargetPrinter.localPort,
         localRawPort: installTargetPrinter.localRawPort || 0,
         resourcePath: installTargetPrinter.resourcePath || '',

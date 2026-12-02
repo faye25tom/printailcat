@@ -107,14 +107,20 @@ func TestLocalInstallHelpers(t *testing.T) {
 		t.Fatalf("SanitizeLocalPrinterName failed: %q", cleaned)
 	}
 
-	drivers := []string{"Generic / Text Only", "Microsoft IPP Class Driver", "EPSON L6260 Series"}
-	if got := SuggestDriver(drivers, "EPSON L6260 Series"); got != "EPSON L6260 Series" {
-		t.Fatalf("SuggestDriver exact = %q", got)
+	drivers := []string{"Generic / Text Only", "Microsoft IPP Class Driver", "Microsoft Print To PDF", "EPSON L6260 Series"}
+	if !IsGenericVirtualDriver("Microsoft IPP Class Driver") || !IsGenericVirtualDriver("Microsoft Print To PDF") || IsGenericVirtualDriver("EPSON L6260 Series") {
+		t.Fatalf("IsGenericVirtualDriver classification failed")
 	}
-	if got := SuggestDriver(drivers, "EPSON L6260"); got != "EPSON L6260 Series" {
-		t.Fatalf("SuggestDriver partial = %q", got)
+	if got := MatchVendorDriver(drivers, "EPSON L6260 Series"); got != "EPSON L6260 Series" {
+		t.Fatalf("MatchVendorDriver exact = %q", got)
 	}
-	if got := SuggestDriver(drivers, "Unknown Model"); got != "Microsoft IPP Class Driver" {
+	if got := MatchVendorDriver(drivers, "EPSON L6260"); got != "EPSON L6260 Series" {
+		t.Fatalf("MatchVendorDriver partial = %q", got)
+	}
+	if got := MatchVendorDriver([]string{"Microsoft IPP Class Driver", "Microsoft Print To PDF"}, "EPSON L6260 Series"); got != "" {
+		t.Fatalf("MatchVendorDriver should not return generic Microsoft driver, got %q", got)
+	}
+	if got := SuggestDriver(drivers, "Unknown Model"); got != "Microsoft Print To PDF" {
 		t.Fatalf("SuggestDriver fallback = %q", got)
 	}
 
@@ -122,7 +128,42 @@ func TestLocalInstallHelpers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListLocalDrivers: %v", err)
 	}
-	t.Logf("Detected %d local drivers (suggested=%q)", len(list.Drivers), list.SuggestedDriver)
+	if list.MatchedVendorDriver != "" {
+		t.Fatalf("MatchedVendorDriver should be empty for Microsoft hint, got %q", list.MatchedVendorDriver)
+	}
+	if runtime.GOOS == "windows" && !list.HasMicrosoftPDF {
+		t.Logf("note: Microsoft Print To PDF not installed on this Windows host")
+	}
+	t.Logf("Detected %d local drivers (hasPDF=%v matched=%q suggested=%q)", len(list.Drivers), list.HasMicrosoftPDF, list.MatchedVendorDriver, list.SuggestedDriver)
+}
+
+func TestClassifyRawStream(t *testing.T) {
+	pdf := []byte("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n")
+	if kind, out := classifyRawStream(pdf); kind != "application/pdf" || !bytes.Equal(out, pdf) {
+		t.Fatalf("pure pdf got (%q, %d bytes)", kind, len(out))
+	}
+
+	pjlPDF := append([]byte("\x1b%-12345X@PJL ENTER LANGUAGE=PDF\n"), pdf...)
+	pjlPDF = append(pjlPDF, []byte("\x1b%-12345X")...)
+	if kind, out := classifyRawStream(pjlPDF); kind != "application/pdf" || !bytes.HasPrefix(out, []byte("%PDF-")) || bytes.Contains(out, []byte("@PJL")) {
+		t.Fatalf("pjl-wrapped pdf got (%q, %q)", kind, string(out))
+	}
+
+	if kind, _ := classifyRawStream([]byte("\x89PNG\r\n\x1a\nxxxx")); kind != "image/png" {
+		t.Fatalf("png got %q", kind)
+	}
+	if kind, _ := classifyRawStream([]byte("PK\x03\x04test")); kind != "unsupported/xps" {
+		t.Fatalf("xps got %q", kind)
+	}
+	if kind, _ := classifyRawStream([]byte("RaS2test")); kind != "unsupported/raster" {
+		t.Fatalf("pwg raster got %q", kind)
+	}
+	if kind, _ := classifyRawStream([]byte("UNIRAST\x00")); kind != "unsupported/raster" {
+		t.Fatalf("apple raster got %q", kind)
+	}
+	if kind, _ := classifyRawStream([]byte("\x1b\x01@EJL 1284.4\n")); kind != "raw" {
+		t.Fatalf("vendor pdl got %q", kind)
+	}
 }
 
 // buildMinimalPDF constructs a valid single-page PDF 1.4 document with exact xref offsets.

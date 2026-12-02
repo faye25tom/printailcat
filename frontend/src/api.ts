@@ -69,7 +69,7 @@ export function normalizeState(raw?: Partial<AppState> | null): AppState {
     : []
 
   return {
-    version: raw?.version ?? '0.1.3',
+    version: raw?.version ?? '0.1.4',
     os: raw?.os ?? '',
     arch: raw?.arch ?? '',
     deviceName: raw?.deviceName ?? 'Printailcat',

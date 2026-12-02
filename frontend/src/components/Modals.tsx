@@ -383,7 +383,7 @@ export const InstallLocalPrinterModal: React.FC<InstallLocalPrinterModalProps> =
   const canRaw = Boolean(printer.localRawPort && printer.localRawPort > 0)
   const canIPP = printer.protocol !== 'raw' && printer.localPort > 0
 
-  const [mode, setMode] = useState<'raw' | 'ipp'>(canRaw ? 'raw' : 'ipp')
+  const [mode, setMode] = useState<'pdf' | 'raw' | 'ipp'>(canRaw ? 'pdf' : 'ipp')
   const [printerName, setPrinterName] = useState(defaultLocalPrinterName(printer))
   const [driverList, setDriverList] = useState<LocalDriverList | null>(null)
   const [driverSearch, setDriverSearch] = useState('')
@@ -394,13 +394,30 @@ export const InstallLocalPrinterModal: React.FC<InstallLocalPrinterModalProps> =
   const [submitting, setSubmitting] = useState(false)
   const [err, setErr] = useState('')
 
-  const loadDrivers = async () => {
+  const loadDrivers = async (initial = false) => {
     setLoadingDrivers(true)
     try {
       const list = await api.listLocalDrivers(printer.driver || '')
       setDriverList(list)
-      if (!driverName) {
-        setDriverName(list.suggestedDriver || list.drivers[0] || '')
+      if (initial) {
+        if (list.os === 'windows') {
+          if (list.matchedVendorDriver && canRaw) {
+            setMode('raw')
+            setDriverName(list.matchedVendorDriver)
+          } else if (list.hasMicrosoftPdf && canRaw) {
+            setMode('pdf')
+            setDriverName(list.microsoftPdfDriver || 'Microsoft Print To PDF')
+          } else if (canRaw) {
+            setMode('raw')
+            setDriverName('')
+          } else {
+            setMode('ipp')
+            setDriverName('Microsoft IPP Class Driver')
+          }
+        } else {
+          setMode(canIPP ? 'ipp' : 'raw')
+          setDriverName(canIPP ? 'everywhere' : 'raw')
+        }
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e))
@@ -410,7 +427,7 @@ export const InstallLocalPrinterModal: React.FC<InstallLocalPrinterModalProps> =
   }
 
   useEffect(() => {
-    void loadDrivers()
+    void loadDrivers(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -421,14 +438,19 @@ export const InstallLocalPrinterModal: React.FC<InstallLocalPrinterModalProps> =
     return all.filter((d) => d.toLowerCase().includes(q))
   }, [driverList, driverSearch])
 
-  const handleModeChange = (next: 'raw' | 'ipp') => {
+  const handleModeChange = (next: 'pdf' | 'raw' | 'ipp') => {
     setMode(next)
-    if (next === 'ipp' && driverList?.hasMicrosoftIpp) {
-      setDriverName('Microsoft IPP Class Driver')
-    } else if (next === 'ipp' && driverList?.os && driverList.os !== 'windows') {
-      setDriverName('everywhere')
-    } else if (next === 'raw' && driverList) {
-      setDriverName(driverList.suggestedDriver || driverList.drivers[0] || '')
+    setErr('')
+    if (next === 'pdf') {
+      setDriverName(driverList?.microsoftPdfDriver || 'Microsoft Print To PDF')
+    } else if (next === 'ipp') {
+      if (driverList?.os && driverList.os !== 'windows') {
+        setDriverName('everywhere')
+      } else {
+        setDriverName('Microsoft IPP Class Driver')
+      }
+    } else {
+      setDriverName(driverList?.matchedVendorDriver || '')
     }
   }
 
@@ -452,7 +474,7 @@ export const InstallLocalPrinterModal: React.FC<InstallLocalPrinterModalProps> =
         printerName: printerName.trim(),
         mode,
         driverName: driverName.trim(),
-        infPath: infPath.trim() || undefined,
+        infPath: mode === 'raw' ? infPath.trim() || undefined : undefined,
         localPort: printer.localPort,
         localRawPort: printer.localRawPort,
         resourcePath: printer.resourcePath,
@@ -465,6 +487,8 @@ export const InstallLocalPrinterModal: React.FC<InstallLocalPrinterModalProps> =
       setSubmitting(false)
     }
   }
+
+  const isWindows = driverList?.os === 'windows' || !driverList
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm">
@@ -498,125 +522,167 @@ export const InstallLocalPrinterModal: React.FC<InstallLocalPrinterModalProps> =
 
           <div>
             <label className="block text-xs font-medium text-slate-700">连接与驱动模式</label>
-            <div className="mt-1.5 grid grid-cols-2 gap-2.5">
+            <div className={`mt-1.5 grid gap-2 ${isWindows ? 'grid-cols-3' : 'grid-cols-2'}`}>
+              {isWindows && (
+                <button
+                  type="button"
+                  disabled={!canRaw || (driverList !== null && !driverList.hasMicrosoftPdf)}
+                  onClick={() => handleModeChange('pdf')}
+                  className={`rounded-xl border p-2.5 text-left transition ${
+                    mode === 'pdf'
+                      ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500'
+                      : 'border-slate-200 hover:bg-slate-50'
+                  } disabled:opacity-40`}
+                >
+                  <div className="text-xs font-semibold text-slate-900">免驱通用 (推荐)</div>
+                  <div className="mt-0.5 text-[11px] text-slate-500">
+                    内置 PDF 通道，无需原厂驱动，绝不乱码 (Win10/11)
+                  </div>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={!canRaw}
                 onClick={() => handleModeChange('raw')}
-                className={`rounded-xl border p-3 text-left transition ${
+                className={`rounded-xl border p-2.5 text-left transition ${
                   mode === 'raw'
                     ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500'
                     : 'border-slate-200 hover:bg-slate-50'
                 } disabled:opacity-40`}
               >
-                <div className="text-xs font-semibold text-slate-900">原厂驱动模式 (RAW)</div>
+                <div className="text-xs font-semibold text-slate-900">原厂驱动 (RAW)</div>
                 <div className="mt-0.5 text-[11px] text-slate-500">
-                  创建固定 TCP 端口 ({printer.localRawAddr || '未就绪'})，兼容 Win7–11 与所有原厂驱动
+                  绑定本机对应型号原厂驱动 (支持 Win7–11)
                 </div>
               </button>
               <button
                 type="button"
                 disabled={!canIPP}
                 onClick={() => handleModeChange('ipp')}
-                className={`rounded-xl border p-3 text-left transition ${
+                className={`rounded-xl border p-2.5 text-left transition ${
                   mode === 'ipp'
                     ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500'
                     : 'border-slate-200 hover:bg-slate-50'
                 } disabled:opacity-40`}
               >
-                <div className="text-xs font-semibold text-slate-900">免驱 IPP 模式</div>
+                <div className="text-xs font-semibold text-slate-900">系统 IPP 模式</div>
                 <div className="mt-0.5 text-[11px] text-slate-500">
-                  使用系统内置 IPP 通用驱动 (Win10/11 / macOS / Linux 免安装原厂驱动)
+                  IPP 通用队列 (macOS / Linux / Win10+)
                 </div>
               </button>
             </div>
           </div>
 
-          <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-700">
-                选择或指定打印机驱动
-                {printer.driver ? (
-                  <span className="ml-1.5 font-normal text-indigo-600">(主机端：{printer.driver})</span>
-                ) : null}
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void loadDrivers()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  <RefreshCw className={`h-3 w-3 ${loadingDrivers ? 'animate-spin' : ''}`} />
-                  刷新驱动
-                </button>
-                {driverList?.supportsNativeWizard && (
+          {driverList && driverList.matchedVendorDriver ? (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+              已在本机检测到与主机匹配的原厂驱动：<strong>{driverList.matchedVendorDriver}</strong>
+            </div>
+          ) : driverList && mode === 'pdf' ? (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-800">
+              未在本机检测到主机原厂驱动（{printer.driver || '未知型号'}），已自动选择「<strong>免驱通用模式 (PDF 通道)</strong>」，无需安装任何驱动即可清晰输出、避免乱码。
+            </div>
+          ) : driverList && mode === 'raw' && !driverList.matchedVendorDriver ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              注意：未在本机检测到「{printer.driver || '远端型号'}」原厂驱动。请不要选择 Microsoft IPP / XPS / 通用驱动（直接 RAW 输出会打印乱码），请通过下方 INF 或 Windows 向导安装原厂驱动，或改用免驱模式。
+            </div>
+          ) : null}
+
+          {mode === 'pdf' ? (
+            <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 text-xs text-slate-600">
+              <div className="font-medium text-slate-800">零驱动 PDF 打印通道说明</div>
+              <p>
+                将系统内置 <code className="rounded bg-white px-1 py-0.5">Microsoft Print To PDF</code> 绑定到固定通道{' '}
+                <code className="rounded bg-white px-1 py-0.5">{printer.localRawAddr}</code>。所有文档以矢量 PDF
+                静默传输到主机端并高清渲染输出，不会弹出保存对话框。
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-700">
+                  选择或指定打印机驱动
+                  {printer.driver ? (
+                    <span className="ml-1.5 font-normal text-indigo-600">(主机端：{printer.driver})</span>
+                  ) : null}
+                </span>
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => void handleOpenWizard()}
-                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-50"
+                    onClick={() => void loadDrivers(false)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
                   >
-                    <Wrench className="h-3 w-3" />
-                    Windows 安装向导
+                    <RefreshCw className={`h-3 w-3 ${loadingDrivers ? 'animate-spin' : ''}`} />
+                    刷新驱动
                   </button>
-                )}
+                  {driverList?.supportsNativeWizard && (
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenWizard()}
+                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-50"
+                    >
+                      <Wrench className="h-3 w-3" />
+                      Windows 安装向导
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
 
-            {filteredDrivers.length > 0 || driverSearch ? (
-              <>
-                <input
-                  type="text"
-                  placeholder="搜索本机已安装驱动（例如 EPSON / Canon / HP / IPP）…"
-                  value={driverSearch}
-                  onChange={(e) => setDriverSearch(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
-                />
-                <select
-                  value={driverList?.drivers.includes(driverName) ? driverName : ''}
-                  onChange={(e) => {
-                    if (e.target.value) setDriverName(e.target.value)
-                  }}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
-                >
-                  <option value="">-- 从本机已安装驱动中选择 ({filteredDrivers.length}) --</option>
-                  {filteredDrivers.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
-              </>
-            ) : null}
+              {filteredDrivers.length > 0 || driverSearch ? (
+                <>
+                  <input
+                    type="text"
+                    placeholder="搜索本机已安装驱动（例如 EPSON / Canon / HP）…"
+                    value={driverSearch}
+                    onChange={(e) => setDriverSearch(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                  />
+                  <select
+                    value={driverList?.drivers.includes(driverName) ? driverName : ''}
+                    onChange={(e) => {
+                      if (e.target.value) setDriverName(e.target.value)
+                    }}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="">-- 从本机已安装驱动中选择 ({filteredDrivers.length}) --</option>
+                    {filteredDrivers.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              ) : null}
 
-            <div>
-              <label className="block text-[11px] text-slate-500">
-                当前驱动名称（必须与本机系统或 INF 中的型号名称一致）
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="例如：EPSON L6260 Series 或 Microsoft IPP Class Driver"
-                value={driverName}
-                onChange={(e) => setDriverName(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
-              />
-            </div>
-
-            {driverList?.os === 'windows' && (
               <div>
                 <label className="block text-[11px] text-slate-500">
-                  可选：驱动 INF 文件完整路径（若本机尚未安装原厂驱动，可填入解压目录里的 .inf 自动安装）
+                  当前驱动名称（必须与本机系统或 INF 中的型号名称一致）
                 </label>
                 <input
                   type="text"
-                  placeholder="例如：D:\Drivers\EPSON\E_WF21NE.INF（留空则直接使用上面选中的已安装驱动）"
-                  value={infPath}
-                  onChange={(e) => setInfPath(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                  required
+                  placeholder={mode === 'raw' ? '请输入与主机一致的原厂驱动名，如 EPSON L6260 Series' : 'Microsoft IPP Class Driver'}
+                  value={driverName}
+                  onChange={(e) => setDriverName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
                 />
               </div>
-            )}
-          </div>
+
+              {mode === 'raw' && isWindows && (
+                <div>
+                  <label className="block text-[11px] text-slate-500">
+                    可选：原厂驱动 INF 文件完整路径（若本机尚未安装原厂驱动，可填入解压目录里的 .inf 自动安装）
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="例如：D:\Drivers\EPSON\E_WF21NE.INF（留空则直接使用上面选中的已安装驱动）"
+                    value={infPath}
+                    onChange={(e) => setInfPath(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
             <input
@@ -628,7 +694,7 @@ export const InstallLocalPrinterModal: React.FC<InstallLocalPrinterModalProps> =
             添加后设为系统默认打印机
           </label>
 
-          {driverList?.os === 'windows' && (
+          {isWindows && (
             <div className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
               提示：添加系统端口和打印机时，Windows 会弹出一次管理员权限确认（UAC），请点击「是」。之后重启软件端口也不会变化。
             </div>
