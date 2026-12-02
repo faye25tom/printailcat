@@ -35,6 +35,7 @@ const legacyConsoleHTML = `<!DOCTYPE html>
     .mono { font-family: Consolas, "Courier New", monospace; }
     .pin-box { font-family: Consolas, "Courier New", monospace; font-size: 28px; font-weight: bold; letter-spacing: 6px; color: #4338ca; margin: 6px 0; }
     .err-box { background: #fff1f2; border: 1px solid #fecdd3; color: #9f1239; padding: 8px 12px; border-radius: 4px; margin-top: 8px; font-size: 12px; }
+    .info-box { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; padding: 8px 12px; border-radius: 4px; margin-bottom: 14px; font-size: 12px; }
     .toast { position: fixed; right: 20px; bottom: 20px; background: #0f172a; color: #ffffff; padding: 10px 16px; border-radius: 4px; font-size: 13px; display: none; }
     .toast-err { background: #be123c; }
     table { width: 100%; border-collapse: collapse; margin-top: 8px; }
@@ -69,6 +70,10 @@ const legacyConsoleHTML = `<!DOCTYPE html>
   </div>
 
   <div class="wrap">
+    <div class="info-box">
+      <strong>后台运行提示：</strong>配置好打印机或生成配对码后，可以直接关闭此浏览器窗口，Printailcat 会在屏幕右下角<strong>系统托盘</strong>持续后台运行并响应打印请求。随时单击或双击托盘图标可重新打开此控制台，右键托盘图标可选择退出。
+    </div>
+
     <!-- HOST TAB -->
     <div id="panel-host" class="panel panel-active">
       <div class="card">
@@ -313,7 +318,7 @@ const legacyConsoleHTML = `<!DOCTYPE html>
       html += ' &nbsp;&nbsp;';
       html += hs.running
         ? '<span class="badge badge-ok">P2P 在线等待连接</span>'
-        : (s.hostEnabled ? '<span class="badge badge-warn">正在连接 DERP / 启动隧道…</span>' : '<span class="badge">已暂停</span>');
+        : (s.hostEnabled ? '<span class="badge badge-warn">正在连接 DERP / 启动隧道…</span> <button type="button" class="btn btn-sm" onclick="retryHost()">重试连接</button>' : '<span class="badge">已暂停</span>');
       html += '</div>';
 
       html += '<div class="row">';
@@ -325,7 +330,11 @@ const legacyConsoleHTML = `<!DOCTYPE html>
       html += '</div>';
 
       if (hs.lastError) {
-        html += '<div class="err-box">隧道提示：' + esc(hs.lastError) + '</div>';
+        var extraHint = '';
+        if (hs.lastError.indexOf('expired') >= 0 || hs.lastError.indexOf('not yet valid') >= 0) {
+          extraHint = '<div style="margin-top:4px; color:#7f1d1d;">提示：请检查当前电脑的系统日期与时间是否准确（系统时间偏差过大会导致 TLS 证书校验失败）。</div>';
+        }
+        html += '<div class="err-box">隧道提示：' + esc(hs.lastError) + extraHint + '</div>';
       }
       byId('host-status-box').innerHTML = html;
     }
@@ -468,6 +477,14 @@ const legacyConsoleHTML = `<!DOCTYPE html>
 
     function toggleHost(enabled) {
       xhrJSON('POST', '/api/host/toggle', { enabled: !!enabled }, function (err) {
+        if (err) { showToast(err.message, true); }
+        loadState();
+      });
+    }
+
+    function retryHost() {
+      showToast('正在重试连接 DERP 隧道…', false);
+      xhrJSON('POST', '/api/host/retry', {}, function (err) {
         if (err) { showToast(err.message, true); }
         loadState();
       });

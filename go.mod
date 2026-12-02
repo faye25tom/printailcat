@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	github.com/OpenPrinting/goipp v1.2.0
+	github.com/breml/rootcerts v0.3.9
 	github.com/energye/systray v1.0.3
 	github.com/grandcat/zeroconf v1.0.0
 	github.com/klippa-app/go-pdfium v1.21.5

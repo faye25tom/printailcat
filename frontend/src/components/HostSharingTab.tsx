@@ -17,6 +17,7 @@ import { formatTime, kindLabel } from '../utils/format'
 interface Props {
   state: AppState
   onToggleHost: (enabled: boolean) => void
+  onRetryHost: () => void
   onStartPairing: () => void
   onCancelPairing: () => void
   onRevokeClient: (pubKey: string, name: string) => void
@@ -30,6 +31,7 @@ interface Props {
 export const HostSharingTab: React.FC<Props> = ({
   state,
   onToggleHost,
+  onRetryHost,
   onStartPairing,
   onCancelPairing,
   onRevokeClient,
@@ -81,22 +83,33 @@ export const HostSharingTab: React.FC<Props> = ({
       {/* Host status + Pairing card */}
       <div className="grid gap-5 lg:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h3 className="font-semibold text-slate-900">节点状态与固定地址</h3>
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                state.hostStatus.running
-                  ? 'bg-emerald-50 text-emerald-700'
-                  : 'bg-slate-100 text-slate-600'
-              }`}
-            >
+            <div className="flex items-center gap-2">
+              {state.hostEnabled && !state.hostStatus.running && (
+                <button
+                  onClick={onRetryHost}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  重试连接
+                </button>
+              )}
               <span
-                className={`h-2 w-2 rounded-full ${
-                  state.hostStatus.running ? 'bg-emerald-500' : 'bg-slate-400'
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                  state.hostStatus.running
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : 'bg-slate-100 text-slate-600'
                 }`}
-              />
-              {state.hostStatus.running ? 'P2P 在线等待连接' : state.hostEnabled ? '正在启动隧道…' : '已暂停'}
-            </span>
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    state.hostStatus.running ? 'bg-emerald-500' : 'bg-slate-400'
+                  }`}
+                />
+                {state.hostStatus.running ? 'P2P 在线等待连接' : state.hostEnabled ? '正在启动隧道…' : '已暂停'}
+              </span>
+            </div>
           </div>
 
           <p className="mt-2 text-xs text-slate-500">

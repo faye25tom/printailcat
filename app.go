@@ -126,6 +126,14 @@ func (a *App) SetHostEnabled(enabled bool) error {
 	return svc.SetHostEnabled(enabled)
 }
 
+func (a *App) RetryHost() error {
+	svc, err := a.ensureService()
+	if err != nil {
+		return err
+	}
+	return svc.RetryHost()
+}
+
 func (a *App) StartPairing() (*pairing.Session, error) {
 	svc, err := a.ensureService()
 	if err != nil {

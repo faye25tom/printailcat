@@ -20,7 +20,7 @@ import (
 	"github.com/faye25tom/printailcat/internal/tunnel"
 )
 
-const Version = "0.1.1"
+const Version = "0.1.2"
 
 // AppState is the complete snapshot rendered by the desktop and web UIs.
 type AppState struct {
@@ -112,7 +112,7 @@ func (s *AppService) Start(ctx context.Context) error {
 		}()
 	}
 
-	// Periodically refresh OS printers to detect newly plugged USB printers.
+	// Periodically refresh OS printers and auto-retry Host tunnel if enabled but offline.
 	go func() {
 		ticker := time.NewTicker(15 * time.Second)
 		defer ticker.Stop()
@@ -122,6 +122,11 @@ func (s *AppService) Start(ctx context.Context) error {
 				return
 			case <-ticker.C:
 				_ = s.printerMgr.RefreshOS()
+				if s.cfgStore.Snapshot().HostEnabled && !s.hostTunnel.Status().Running {
+					if err := s.hostTunnel.Start(runCtx); err != nil {
+						log.Printf("host tunnel retry error: %v", err)
+					}
+				}
 			}
 		}
 	}()
@@ -233,6 +238,22 @@ func (s *AppService) SetHostEnabled(enabled bool) error {
 	}
 	s.emitChange()
 	return nil
+}
+
+// RetryHost manually triggers a Host tunnel start attempt when Host sharing is enabled.
+func (s *AppService) RetryHost() error {
+	if !s.cfgStore.Snapshot().HostEnabled {
+		return errors.New("host sharing is disabled")
+	}
+	s.mu.Lock()
+	ctx := s.rootCtx
+	s.mu.Unlock()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	err := s.hostTunnel.Start(ctx)
+	s.emitChange()
+	return err
 }
 
 // StartPairing opens a 5-minute P2P pairing window.

@@ -59,6 +59,9 @@ func TestHTTPStateHasNonNullSlicesAndLegacyUI(t *testing.T) {
 	if !strings.Contains(html, `X-UA-Compatible`) {
 		t.Fatalf("expected X-UA-Compatible meta tag in /legacy")
 	}
+	if !strings.Contains(html, `retryHost()`) {
+		t.Fatalf("expected retryHost() helper in /legacy")
+	}
 	for _, es6Token := range []string{"const ", "let ", "=>"} {
 		if strings.Contains(html, es6Token) {
 			t.Fatalf("/legacy contains non-ES5 token %q", es6Token)

@@ -7,13 +7,13 @@
   "frontend:dev:watcher": "pnpm dev",
   "frontend:dev:serverUrl": "auto",
   "author": {
-    "name": "faye25tom"
+    "name": "Printailcat Contributors"
   },
   "info": {
-    "companyName": "faye25tom",
+    "companyName": "Printailcat",
     "productName": "Printailcat",
-    "productVersion": "0.1.1",
-    "copyright": "Copyright (c) 2026 faye25tom",
+    "productVersion": "0.1.2",
+    "copyright": "Copyright (c) 2026 Printailcat Contributors",
     "comments": "P2P cross-network printer discovery and sharing built on tailcat"
   }
 }

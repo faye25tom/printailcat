@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,7 +33,9 @@ type HostTunnel struct {
 	version    string
 
 	trustedKeys tailcat.KeySet
+	derpCache   tailcat.DERPMapCache
 
+	startMu      sync.Mutex
 	mu           sync.Mutex
 	running      bool
 	srv          *tailcat.Server
@@ -54,6 +57,7 @@ func NewHostTunnel(cfgStore *config.Store, pairingMgr *pairing.Manager, printerM
 		pairingMgr:   pairingMgr,
 		printerMgr:   printerMgr,
 		version:      version,
+		derpCache:    NewFileDERPMapCache(filepath.Dir(cfgStore.Path())),
 		portBindings: make(map[uint16]string),
 		printerPorts: make(map[string]uint16),
 		ippListeners: make(map[string]*chanListener),
@@ -99,6 +103,9 @@ func (h *HostTunnel) Status() HostStatus {
 
 // Start boots the tailcat server and control HTTP listener.
 func (h *HostTunnel) Start(ctx context.Context) error {
+	h.startMu.Lock()
+	defer h.startMu.Unlock()
+
 	h.mu.Lock()
 	if h.running {
 		h.mu.Unlock()
@@ -118,6 +125,7 @@ func (h *HostTunnel) Start(ctx context.Context) error {
 	srv := &tailcat.Server{
 		Key:          nk,
 		PresharedKey: psk,
+		DERPMapCache: h.derpCache,
 		AllowClient:  h.allowClient,
 		OnTCP:        h.onTCP,
 		Logf:         func(format string, args ...any) { log.Printf("[tailcat-host] "+format, args...) },

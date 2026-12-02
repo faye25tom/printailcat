@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -52,6 +53,7 @@ type ClientManager struct {
 	cfgStore    *config.Store
 	printerMgr  *printer.Manager
 	broadcaster *discovery.Broadcaster
+	derpCache   tailcat.DERPMapCache
 
 	mu       sync.Mutex
 	rootCtx  context.Context
@@ -89,6 +91,7 @@ func NewClientManager(cfgStore *config.Store, printerMgr *printer.Manager, broad
 		cfgStore:    cfgStore,
 		printerMgr:  printerMgr,
 		broadcaster: broadcaster,
+		derpCache:   NewFileDERPMapCache(filepath.Dir(cfgStore.Path())),
 		hosts:       make(map[string]*hostConn),
 	}
 }
@@ -198,9 +201,10 @@ func (m *ClientManager) PairWithHost(ctx context.Context, inviteInput, manualPIN
 	snap := m.cfgStore.Snapshot()
 
 	tc := &tailcat.Client{
-		Server: tailcat.Addr(addr),
-		Key:    ck,
-		Logf:   func(format string, args ...any) { log.Printf("[tailcat-pair] "+format, args...) },
+		Server:       tailcat.Addr(addr),
+		Key:          ck,
+		DERPMapCache: m.derpCache,
+		Logf:         func(format string, args ...any) { log.Printf("[tailcat-pair] "+format, args...) },
 	}
 	defer tc.Close()
 
@@ -388,9 +392,10 @@ func (m *ClientManager) startHostConnLocked(parent context.Context, rh config.Re
 	ctx, cancel := context.WithCancel(parent)
 	ck, _ := m.cfgStore.ClientKey()
 	tc := &tailcat.Client{
-		Server: tailcat.Addr(rh.TailcatAddr),
-		Key:    ck,
-		Logf:   func(format string, args ...any) { log.Printf("[tailcat-client:%s] "+format, args...) },
+		Server:       tailcat.Addr(rh.TailcatAddr),
+		Key:          ck,
+		DERPMapCache: m.derpCache,
+		Logf:         func(format string, args ...any) { log.Printf("[tailcat-client:%s] "+format, args...) },
 	}
 	hc := &hostConn{
 		cfg:        rh,

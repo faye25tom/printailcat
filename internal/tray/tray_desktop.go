@@ -46,6 +46,9 @@ func RunBlocking(cb Callbacks) {
 					cb.OnShow()
 				}
 			})
+			systray.SetOnRClick(func(menu systray.IMenu) {
+				_ = menu.ShowMenu()
+			})
 		}
 
 		mShow := systray.AddMenuItem(showLabel, "显示 Printailcat 主界面")

@@ -3,6 +3,7 @@ import type { AppState, PairingSession, PrintJob, PrintOptions } from './types'
 interface WailsAppBindings {
   GetState: () => Promise<AppState>
   SetHostEnabled: (enabled: boolean) => Promise<void>
+  RetryHost: () => Promise<void>
   StartPairing: () => Promise<PairingSession>
   CancelPairing: () => Promise<void>
   RevokeClient: (publicKey: string) => Promise<void>
@@ -53,7 +54,7 @@ export function normalizeState(raw?: Partial<AppState> | null): AppState {
     : []
 
   return {
-    version: raw?.version ?? '0.1.1',
+    version: raw?.version ?? '0.1.2',
     os: raw?.os ?? '',
     arch: raw?.arch ?? '',
     deviceName: raw?.deviceName ?? 'Printailcat',
@@ -118,6 +119,12 @@ export const api = {
     const w = getWailsApp()
     if (w) return w.SetHostEnabled(enabled)
     await postJSON('/api/host/toggle', { enabled })
+  },
+
+  async retryHost(): Promise<void> {
+    const w = getWailsApp()
+    if (w) return w.RetryHost()
+    await postJSON('/api/host/retry')
   },
 
   async startPairing(): Promise<PairingSession> {

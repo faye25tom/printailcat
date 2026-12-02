@@ -116,6 +116,18 @@ func NewHTTPHandler(svc *AppService, staticFS fs.FS) http.Handler {
 		writeHTTPJSON(w, http.StatusOK, svc.GetState())
 	})
 
+	mux.HandleFunc("/api/host/retry", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeHTTPErr(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		if err := svc.RetryHost(); err != nil {
+			writeHTTPErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		writeHTTPJSON(w, http.StatusOK, svc.GetState())
+	})
+
 	mux.HandleFunc("/api/pairing/start", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeHTTPErr(w, http.StatusMethodNotAllowed, "method not allowed")

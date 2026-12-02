@@ -201,6 +201,7 @@ function AppContent() {
             <HostSharingTab
               state={state}
               onToggleHost={(enabled) => void runAction(() => api.setHostEnabled(enabled))}
+              onRetryHost={() => void runAction(() => api.retryHost(), '正在重新连接隧道…')}
               onStartPairing={() => void runAction(async () => { await api.startPairing() }, '已开启 5 分钟配对窗口')}
               onCancelPairing={() => void runAction(() => api.cancelPairing(), '已关闭配对窗口')}
               onRevokeClient={(pk, name) =>
