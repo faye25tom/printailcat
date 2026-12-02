@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -99,5 +100,22 @@ func TestControlAuthPairingAndRevoke(t *testing.T) {
 	respRevoked.Body.Close()
 	if respRevoked.StatusCode != http.StatusForbidden {
 		t.Fatalf("expected 403 after revoke, got %d", respRevoked.StatusCode)
+	}
+}
+
+func TestClientLogMessage(t *testing.T) {
+	got := clientLogMessage("Win7-PC", "dial %s failed: %d", "derp", 42)
+	want := "[tailcat-client:Win7-PC] dial derp failed: 42"
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if strings.Contains(got, "%!") {
+		t.Fatalf("unexpected format error in %q", got)
+	}
+
+	gotPct := clientLogMessage("100%PrinterHost", "connected %s", "ok")
+	wantPct := "[tailcat-client:100%PrinterHost] connected ok"
+	if gotPct != wantPct {
+		t.Fatalf("got %q, want %q", gotPct, wantPct)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/faye25tom/printailcat/internal/service"
 	"github.com/faye25tom/printailcat/internal/tray"
 	"github.com/faye25tom/printailcat/internal/tunnel"
+	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -42,8 +43,35 @@ func (a *App) ensureService() (*service.AppService, error) {
 	return svc, nil
 }
 
+func (a *App) getCtx() context.Context {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.ctx
+}
+
+func (a *App) showWindow() {
+	ctx := a.getCtx()
+	if ctx == nil {
+		return
+	}
+	if runtime.WindowIsMinimised(ctx) {
+		runtime.WindowUnminimise(ctx)
+	}
+	runtime.WindowShow(ctx)
+	// Briefly toggle always-on-top so Windows raises the window above foreground-locked apps.
+	runtime.WindowSetAlwaysOnTop(ctx, true)
+	runtime.WindowSetAlwaysOnTop(ctx, false)
+}
+
+func (a *App) onSecondInstanceLaunch(_ options.SecondInstanceData) {
+	log.Printf("second Printailcat instance detected; restoring main window")
+	a.showWindow()
+}
+
 func (a *App) startup(ctx context.Context) {
+	a.mu.Lock()
 	a.ctx = ctx
+	a.mu.Unlock()
 	_, _ = service.InitLogging(false)
 
 	svc, err := a.ensureService()
@@ -73,10 +101,7 @@ func (a *App) startup(ctx context.Context) {
 
 	tray.RunAsync(tray.Callbacks{
 		ShowLabel: "显示主窗口",
-		OnShow: func() {
-			runtime.WindowShow(ctx)
-			runtime.WindowUnminimise(ctx)
-		},
+		OnShow:    a.showWindow,
 		OnQuit: func() {
 			a.quitting.Store(true)
 			runtime.Quit(ctx)

@@ -115,7 +115,6 @@ func main() {
 		},
 		OnQuit: func() {
 			shutdown()
-			os.Exit(0)
 		},
 	})
 }

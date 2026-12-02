@@ -4,6 +4,8 @@ package tray
 
 import (
 	"runtime"
+	"sync"
+	"time"
 
 	"github.com/energye/systray"
 )
@@ -22,10 +24,36 @@ func RunAsync(cb Callbacks) {
 
 // RunBlocking starts the system tray and blocks until Quit is called (for Win7 legacy mode).
 func RunBlocking(cb Callbacks) {
+	if runtime.GOOS == "windows" {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+	}
+
 	showLabel := cb.ShowLabel
 	if showLabel == "" {
 		showLabel = "打开 Printailcat"
 	}
+
+	var (
+		showMu   sync.Mutex
+		lastShow time.Time
+		quitOnce sync.Once
+	)
+	triggerShow := func() {
+		if cb.OnShow == nil {
+			return
+		}
+		showMu.Lock()
+		now := time.Now()
+		if now.Sub(lastShow) < 250*time.Millisecond {
+			showMu.Unlock()
+			return
+		}
+		lastShow = now
+		showMu.Unlock()
+		go cb.OnShow()
+	}
+
 	systray.Run(func() {
 		if runtime.GOOS == "windows" {
 			systray.SetIcon(IconICO)
@@ -37,14 +65,10 @@ func RunBlocking(cb Callbacks) {
 
 		if runtime.GOOS == "windows" {
 			systray.SetOnClick(func(menu systray.IMenu) {
-				if cb.OnShow != nil {
-					cb.OnShow()
-				}
+				triggerShow()
 			})
 			systray.SetOnDClick(func(menu systray.IMenu) {
-				if cb.OnShow != nil {
-					cb.OnShow()
-				}
+				triggerShow()
 			})
 			systray.SetOnRClick(func(menu systray.IMenu) {
 				_ = menu.ShowMenu()
@@ -53,19 +77,21 @@ func RunBlocking(cb Callbacks) {
 
 		mShow := systray.AddMenuItem(showLabel, "显示 Printailcat 主界面")
 		mShow.Click(func() {
-			if cb.OnShow != nil {
-				cb.OnShow()
-			}
+			triggerShow()
 		})
 
 		systray.AddSeparator()
 
 		mQuit := systray.AddMenuItem("退出 Printailcat", "退出后台服务并关闭托盘")
 		mQuit.Click(func() {
-			if cb.OnQuit != nil {
-				cb.OnQuit()
-			}
-			systray.Quit()
+			quitOnce.Do(func() {
+				go func() {
+					if cb.OnQuit != nil {
+						cb.OnQuit()
+					}
+					systray.Quit()
+				}()
+			})
 		})
 	}, func() {})
 }

@@ -430,14 +430,25 @@ func (m *ClientManager) QuickPrint(ctx context.Context, hostID, printerID string
 	return job, nil
 }
 
+func clientLogMessage(hostLabel, format string, args ...any) string {
+	logArgs := make([]any, 0, len(args)+1)
+	logArgs = append(logArgs, hostLabel)
+	logArgs = append(logArgs, args...)
+	return fmt.Sprintf("[tailcat-client:%s] "+format, logArgs...)
+}
+
 func (m *ClientManager) startHostConnLocked(parent context.Context, rh config.RemoteHost) *hostConn {
 	ctx, cancel := context.WithCancel(parent)
 	ck, _ := m.cfgStore.ClientKey()
+	hostLabel := rh.Name
+	if hostLabel == "" {
+		hostLabel = rh.ID
+	}
 	tc := &tailcat.Client{
 		Server:       tailcat.Addr(rh.TailcatAddr),
 		Key:          ck,
 		DERPMapCache: m.derpCache,
-		Logf:         func(format string, args ...any) { log.Printf("[tailcat-client:%s] "+format, args...) },
+		Logf:         func(format string, args ...any) { log.Print(clientLogMessage(hostLabel, format, args...)) },
 	}
 	hc := &hostConn{
 		cfg:        rh,
